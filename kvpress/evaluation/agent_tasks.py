@@ -71,6 +71,17 @@ def split_completion(completion: str) -> tuple[str, str]:
     return action, reasoning
 
 
+def executed_action(completion: str) -> str:
+    """The command mini would have run for this completion: the fence's capture group if there
+    is exactly one fence, else "" -- a reply with zero or several fences is rejected with a
+    FormatError and executes nothing (`parse_regex_actions`). `split_completion` instead keeps
+    the *first* fence, which is the right reading for "what did the model propose" but credits
+    an action that never touched the environment.
+    """
+    matches = re.findall(ACTION_REGEX, completion, re.DOTALL)
+    return matches[0].strip() if len(matches) == 1 else ""
+
+
 def _clean_messages(messages: list[dict]) -> list[dict]:
     """Strip mini's `extra` sidecar so only what the chat template consumes remains.
 
@@ -113,7 +124,13 @@ def _turns_from_traj(path: Path) -> list[dict]:
         if role not in PROMPT_ROLES:
             raise ValueError(f"{path}: unexpected message role {role!r}")
         if role == "assistant":
-            turns.append({"messages": _clean_messages(prefix), "completion": message["content"] or ""})
+            turns.append(
+                {
+                    "messages": _clean_messages(prefix),
+                    "raw_messages": list(prefix),
+                    "completion": message["content"] or "",
+                }
+            )
         prefix.append(message)
     return turns
 
@@ -134,12 +151,34 @@ def _turns_from_jsonl(path: Path) -> list[dict]:
         turns.append(
             {
                 "messages": _clean_messages(record["messages"]),
+                "raw_messages": record["messages"],
                 "completion": record.get("completion", ""),
                 "completion_ids": record.get("completion_ids"),
                 "prompt_length": record.get("prompt_length"),
             }
         )
     return turns
+
+
+def _usable_turns(path: Path, n_samples: Optional[int]) -> list[dict]:
+    """Read a trajectory and keep the turns worth analysing, in chronological order.
+
+    Shared by `load_agent_tasks` and `load_agent_branches` so both number the same turn with
+    the same index: `task_id` in `records.csv`/`per_config.csv` and in `unroll.csv` refer to
+    the same assistant message, which is what makes the two joinable.
+
+    Turns with an empty completion are dropped: they carry no reference to teacher-force and
+    no decision to branch from.
+    """
+    turns = _turns_from_jsonl(path) if path.suffix == ".jsonl" else _turns_from_traj(path)
+    usable = [turn for turn in turns if turn["completion"].strip()]
+    if len(usable) < len(turns):
+        logger.warning(f"{len(turns) - len(usable)} turn(s) had an empty completion and were dropped")
+    if n_samples is not None:
+        usable = usable[:n_samples]
+    if not usable:
+        raise ValueError(f"no usable turns in {path}")
+    return usable
 
 
 def load_agent_tasks(task_cls, trajectory_path: str, n_samples: Optional[int] = None) -> list:
@@ -161,15 +200,7 @@ def load_agent_tasks(task_cls, trajectory_path: str, n_samples: Optional[int] = 
     plus a code block.
     """
     path = Path(trajectory_path)
-    turns = _turns_from_jsonl(path) if path.suffix == ".jsonl" else _turns_from_traj(path)
-
-    usable = [turn for turn in turns if turn["completion"].strip()]
-    if len(usable) < len(turns):
-        logger.warning(f"{len(turns) - len(usable)} turn(s) had an empty completion and were dropped")
-    if n_samples is not None:
-        usable = usable[:n_samples]
-    if not usable:
-        raise ValueError(f"no usable turns in {path}")
+    usable = _usable_turns(path, n_samples)
 
     # A rough token estimate is enough: this only sizes the generation budget, and the
     # sampled regime stops at EOS anyway. Avoids needing a tokenizer at load time.
@@ -200,6 +231,71 @@ def load_agent_tasks(task_cls, trajectory_path: str, n_samples: Optional[int] = 
         )
     logger.info(f"Loaded {len(tasks)} agent turn(s) from {path} (max_new_tokens={budget})")
     return tasks
+
+
+def gold_commands(messages: list[dict]) -> list[str]:
+    """The shell commands the agent actually executed over a transcript prefix, in order.
+
+    Read from `extra.actions` on the assistant messages -- the parsed actions mini executed --
+    rather than re-parsed from the completion text, so a turn mini rejected as a FormatError
+    (multiple fences, none) contributes nothing, exactly as it did in the recorded run. A
+    transcript stripped of `extra` cannot be replayed, so that raises instead of guessing.
+    """
+    commands = []
+    for message in messages:
+        if message.get("role") != "assistant":
+            continue
+        if "actions" not in message.get("extra", {}):
+            raise ValueError(
+                "assistant message has no `extra.actions`: the transcript was stripped of mini's "
+                "sidecar and the executed commands cannot be recovered for replay"
+            )
+        commands.extend(action["command"] for action in message["extra"]["actions"])
+    return commands
+
+
+def gold_observations(messages: list[dict]) -> list[str]:
+    """The raw command outputs recorded over a transcript prefix, in order.
+
+    Only observation messages carry `extra.raw_output`; the instance message and FormatError
+    replies do not, so this lines up index-for-index with `gold_commands`.
+    """
+    return [m["extra"]["raw_output"] for m in messages if m.get("role") == "user" and "raw_output" in m.get("extra", {})]
+
+
+def load_agent_branches(trajectory_path: str, n_samples: Optional[int] = None) -> list[dict]:
+    """
+    One branch point per usable agent turn, for `agent_unroll.py`.
+
+    The `Task` view of a turn (`load_agent_tasks`) is what a model *sees*: a cleaned prompt and
+    the gold completion. Branching needs what the *harness* did as well -- the commands executed
+    before the turn, so the environment can be rebuilt, and mini's message sidecar, so the
+    resumed transcript is byte-identical to the recorded one. Both loaders index turns through
+    `_usable_turns`, so `task_id` here matches `task_id` in the entropy outputs.
+
+    outputs: dicts with `task_id`, `messages` (the raw prefix, `extra` kept), `completion`,
+        `completion_ids`, `prompt_length` (both None for a .traj.json), `gold_action` (the
+        command the recorded turn *executed*: "" if mini rejected it, see `executed_action`),
+        `gold_reasoning`, `replay_commands` and `gold_outputs`.
+    """
+    branches = []
+    for i, turn in enumerate(_usable_turns(Path(trajectory_path), n_samples)):
+        _, reasoning = split_completion(turn["completion"])
+        action = executed_action(turn["completion"])
+        branches.append(
+            {
+                "task_id": str(i),
+                "messages": turn["raw_messages"],
+                "completion": turn["completion"],
+                "completion_ids": turn.get("completion_ids"),
+                "prompt_length": turn.get("prompt_length"),
+                "gold_action": action,
+                "gold_reasoning": reasoning,
+                "replay_commands": gold_commands(turn["raw_messages"]),
+                "gold_outputs": gold_observations(turn["raw_messages"]),
+            }
+        )
+    return branches
 
 
 # The two token spans an agent completion splits into. "all" (the whole completion) is kept

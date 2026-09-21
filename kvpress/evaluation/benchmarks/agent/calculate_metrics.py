@@ -22,6 +22,7 @@ correct on a single-row frame so `benchmark_score_per_example` can reuse it per 
 """
 
 from collections import Counter
+from typing import Optional
 
 from benchmarks.longbench.calculate_metrics import f1_score, normalize_answer
 
@@ -64,11 +65,20 @@ def _prose_f1(prediction: str, gold: str) -> float:
     return _f1(normalize_answer(prediction).split(), normalize_answer(gold).split())
 
 
-def score_turn(predicted: str, gold_action: str, gold_reasoning: str) -> dict[str, float]:
-    """Four scores for one turn. `predicted` is the whole generated completion."""
+def score_turn(
+    predicted: str, gold_action: str, gold_reasoning: str, action: Optional[str] = None
+) -> dict[str, float]:
+    """Four scores for one turn. `predicted` is the whole generated completion.
+
+    `action` overrides the parsed action: `agent_unroll` passes the command the harness
+    actually executed ("" for a turn rejected as a FormatError), so the score describes what
+    the environment saw rather than the first fence in a reply mini threw away.
+    """
     from agent_tasks import split_completion
 
-    action, reasoning = split_completion(predicted)
+    parsed_action, reasoning = split_completion(predicted)
+    if action is None:
+        action = parsed_action
     return {
         # An unparsable completion scores 0 on both action metrics rather than being skipped:
         # failing to emit a well-formed action *is* a way for compression to break the agent,

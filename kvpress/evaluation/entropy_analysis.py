@@ -308,6 +308,27 @@ nohup .venv/bin/python evaluation/entropy_analysis.py \
     --output_dir "$OUT" \
     2>&1 | tee "$OUT/my_log.log"
 
+
+cd /Users/ginevracepparulo/Documents/KTH/Uncertain_Agents/Caching/kvpress
+export MSWEA_SILENT_STARTUP=1 MSWEA_CONFIGURED=true TRANSFORMERS_VERBOSITY=error
+MODEL=unsloth/Llama-3.2-1B-Instruct
+RUN=results/agent_runs/llama32_1b/prime_task_snapkv
+OUT=results/agent_unroll/llama32_1b/prime_task_snapkv
+mkdir -p $RUN/workdir $OUT
+
+# 2. Unroll: first 3 turns × ratios 0.25/0.85, SnapKV prefill-only, ≤3 steps each (~7 min)
+.venv/bin/python evaluation/agent_unroll.py \
+    --trajectory_path $RUN/agent_log.jsonl \
+    -c default.yaml -c mini_textbased.yaml \
+    -c model.model_class=kvpress.mini_swe_agent_model.KVPressLocalModel \
+    -c model.model_name=$MODEL \
+    -c model.press_name=snapkv -c model.max_new_tokens=512 \
+    --compression_ratios "[0.25, 0.85]" \
+    --step_limit 3 \
+    --test_command 'f=$(find . -name prime.py | head -1) && cd "$(dirname "$f")" && python -c "from prime import is_prime; assert is_prime(7) and not is_prime(8)"' \
+    -o $OUT 2>&1 | tee $OUT/my_log.log
+   
+    
 Usage
 -----
 AGENT
@@ -2491,6 +2512,22 @@ def main(
             return
 
         records = pd.read_csv(records_path, dtype={"task_id": str})
+
+        # Same hazard as the sampled branch above: records.csv is append-only and two jobs
+        # writing the same dir leave every (task, ratio, position) row twice, which silently
+        # double-weights those tasks in summary.csv, comparison.csv and every figure. The key
+        # is per position, not per config; `span` is a per-position label and adds nothing.
+        # Last write wins, matching `load_records` in replot_teacher_forced.py.
+        dedup_keys = ["task_id", "ratio", "position"]
+        n_before = len(records)
+        records = records.drop_duplicates(subset=dedup_keys, keep="last")
+        if len(records) < n_before:
+            logger.warning(
+                f"{n_before - len(records)} duplicate {tuple(dedup_keys)} row(s) in "
+                f"{records_path.name} -- keeping the last of each. This usually means two runs "
+                "appended to the same results dir; consider re-running into a clean one."
+            )
+
         write_teacher_forced_outputs(records, out_dir, ratios, n_sink, press_name)
         write_span_outputs(records, out_dir, ratios, n_sink, press_name)
 

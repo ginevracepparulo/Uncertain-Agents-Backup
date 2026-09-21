@@ -47,14 +47,19 @@ RUN=./results/agent_runs/$MODELTAG/$TASK
 OUT=./results/entropy_analysis/$MODELTAG/agent/$TASK/$PRESS/sampled_prefill
 mkdir -p "$OUT"
 
-python evaluation/entropy_analysis.py \
-    --model $MODEL \
-    --press_name "$PRESS" \
-    --teacher_forcing False \
-    --trajectory_path "$RUN/agent_log.jsonl" --n_samples 150 --n_mc_samples 50 \
-    --compression_ratios "[0.0, 0.25, 0.50, 0.75, 0.95]" \
+python evaluation/agent_unroll.py \
+    --trajectory_path $RUN/agent_log.jsonl \
+    -c default.yaml \
+    -c mini_textbased.yaml \
+    -c model.model_class=kvpress.mini_swe_agent_model.KVPressLocalModel \
+    -c model.model_name=$MODEL \
+    -c model.press_name=$PRESS \
+    -c model.max_new_tokens=512 \
+    --compression_ratios "[0.0, 0.25, 0.85]" \
+    --step_limit 8 \
+    --test_command "$TEST" \
+    --n_mc_samples 50 \
     --mc_batch_size 8 \
-    --ece_metric action_f1 \
-    --device cuda \
-    --output_dir "$OUT" \
+    --entropy_max_new_tokens 512 \
+    -o $OUT \
     2>&1 | tee "$OUT/my_log.log"

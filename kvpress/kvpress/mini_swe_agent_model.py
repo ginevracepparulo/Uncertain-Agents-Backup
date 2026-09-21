@@ -40,6 +40,12 @@ Each turn is appended to `log_path` as one JSON line carrying the exact `message
 turn into one Task and runs the same full-vs-compressed analysis this project already runs
 for static QA -- except now over a live agent trajectory.
 
+The same log (or `.traj.json`) also feeds `evaluation/agent_unroll.py`, which branches a fresh
+agent off every recorded turn: it replays the earlier commands into a clean environment, decodes
+that one turn under the press, then lets the agent continue at full attention and checks whether
+the task still gets solved. Where entropy_analysis measures how far a compressed decision drifts,
+agent_unroll measures what acting on it costs.
+
 Usage
 -----
 ------------------------------------------------------------------------
