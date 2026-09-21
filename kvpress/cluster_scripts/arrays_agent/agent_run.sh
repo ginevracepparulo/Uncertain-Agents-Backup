@@ -5,10 +5,10 @@
 #SBATCH --gpus=1
 #SBATCH --cpus-per-task=8
 #SBATCH --time=02:00:00
-#SBATCH -o logs/slurm-%j.out
-#SBATCH -e logs/slurm-%j.err
+#SBATCH --output=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/logs/slurm-%j.out
+#SBATCH --error=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/logs/slurm-%j.err
 #SBATCH --mail-type=BEGIN,END,FAIL,TIME_LIMIT_80
-#SBATCH --mail-user=your.email@kth.se
+#SBATCH --mail-user=gmce@kth.se
 
 set -euo pipefail
 

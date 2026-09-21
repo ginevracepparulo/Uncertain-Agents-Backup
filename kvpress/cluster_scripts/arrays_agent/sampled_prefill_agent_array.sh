@@ -4,10 +4,10 @@
 #SBATCH -p gpu
 #SBATCH --gpus 1
 #SBATCH -t 06:00:00
-#SBATCH -o logs/%x_%A_%a.out
-#SBATCH -e logs/%x_%A_%a.err
+#SBATCH  --output=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/logs/%x_%A_%a.out
+#SBATCH  --error=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/logs/%x_%A_%a.err
 #SBATCH --mail-type=BEGIN,END,FAIL,TIME_LIMIT_80
-#SBATCH --mail-user=your.email@kth.se
+#SBATCH --mail-user=gmce@kth.se
 
 MODELS=(unsloth/Llama-3.1-8B-Instruct Qwen/Qwen2.5-7B-Instruct)
 MODELTAGS=(llama31_8b qwen2.5_7b)

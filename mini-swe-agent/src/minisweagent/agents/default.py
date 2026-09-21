@@ -93,6 +93,10 @@ class DefaultAgent:
             self.model.format_message(role="system", content=self._render_template(self.config.system_template)),
             self.model.format_message(role="user", content=self._render_template(self.config.instance_template)),
         )
+        return self.loop()
+
+    def loop(self) -> dict:
+        """Run step() on the current messages until the last message is an exit message."""
         while True:
             try:
                 self.step()

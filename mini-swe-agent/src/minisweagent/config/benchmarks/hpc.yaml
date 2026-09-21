@@ -1,0 +1,5 @@
+# hpc.yaml
+environment:
+  environment_class: singularity
+  exec_args: ["--contain", "--cleanenv"]   # drop --fakeroot if your site blocks it
+  timeout: 120                              # 30s default is tight for test suites

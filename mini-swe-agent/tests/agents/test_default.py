@@ -509,3 +509,25 @@ def test_format_error_counter_resets_on_success(toolcall_config):
     info = agent.run("Test counter reset")
     assert info["exit_status"] == "Submitted"
     assert info["submission"] == "ok\n"
+
+
+def test_loop_resumes_from_seeded_transcript(default_config):
+    """`loop()` continues from whatever `agent.messages` already holds instead of re-rendering the
+    system/instance messages, so a recorded prefix can be branched from mid-trajectory."""
+    prefix = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "task"},
+        make_output("first", [{"command": "echo first"}]),
+        {"role": "user", "content": "<returncode>0</returncode>\n<output>\nfirst\n</output>"},
+    ]
+    agent = DefaultAgent(
+        model=make_text_model([("done", [{"command": "echo 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT'\necho ok"}])]),
+        env=LocalEnvironment(),
+        **default_config,
+    )
+    agent.messages = list(prefix)
+    info = agent.loop()
+    assert info["exit_status"] == "Submitted" and info["submission"] == "ok\n"
+    assert agent.messages[: len(prefix)] == prefix
+    assert [m["role"] for m in agent.messages[len(prefix) :]] == ["assistant", "exit"]
+    assert agent.n_calls == 1
