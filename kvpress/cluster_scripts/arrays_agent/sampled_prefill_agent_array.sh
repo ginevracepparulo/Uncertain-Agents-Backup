@@ -60,6 +60,5 @@ python evaluation/agent_unroll.py \
     --test_command "$TEST" \
     --n_mc_samples 50 \
     --mc_batch_size 8 \
-    --entropy_max_new_tokens 512 \
     -o $OUT \
     2>&1 | tee "$OUT/my_log.log"

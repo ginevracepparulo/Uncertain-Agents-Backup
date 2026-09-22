@@ -1,0 +1,65 @@
+task 0: model=unsloth/Llama-3.1-8B-Instruct press=snapkv run=lite_2798786 shard=0
+2.13.0+cu130 NVIDIA GH200 120GB
+shard 0: 1 completed instance(s): astropy__astropy-12907
+=== instance astropy__astropy-12907 ===
+/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fuzzywuzzy/fuzz.py:11: UserWarning: Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning
+  warnings.warn('Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning')
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+2026-09-22 08:51:19,322 INFO __main__: gold trajectory: success=True replay_mismatches=0
+╭───────────────────── Traceback (most recent call last) ──────────────────────╮
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/e │
+│ valuation/agent_unroll.py:382 in main                                        │
+│                                                                              │
+│   379 │   branches = load_agent_branches(trajectory_path,                    │
+│       n_samples)[::turn_stride]                                              │
+│   380 │   gold = gold_baseline(branches, env_config, output_dir,             │
+│       test_command)                                                          │
+│   381 │   logger.info(f"gold trajectory: success={gold['gold_success']}      │
+│       replay_mismatches={gold['gold_replay_mismatches']}")                   │
+│ ❱ 382 │   (output_dir / "gold" / "result.json").write_text(json.dumps(gold,  │
+│       indent=2))                                                             │
+│   383 │                                                                      │
+│   384 │   unroll_path = output_dir / "unroll.csv"                            │
+│   385 │   done = set()                                                       │
+│                                                                              │
+│ /software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14. │
+│ 3.0/lib/python3.13/pathlib/_local.py:555 in write_text                       │
+│                                                                              │
+│   552 │   │   # Call io.text_encoding() here to ensure any warning is raised │
+│       at an                                                                  │
+│   553 │   │   # appropriate stack level.                                     │
+│   554 │   │   encoding = io.text_encoding(encoding)                          │
+│ ❱ 555 │   │   return PathBase.write_text(self, data, encoding, errors,       │
+│       newline)                                                               │
+│   556 │                                                                      │
+│   557 │   _remove_leading_dot = operator.itemgetter(slice(2, None))          │
+│   558 │   _remove_trailing_slash = operator.itemgetter(slice(-1))            │
+│                                                                              │
+│ /software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14. │
+│ 3.0/lib/python3.13/pathlib/_abc.py:651 in write_text                         │
+│                                                                              │
+│   648 │   │   if not isinstance(data, str):                                  │
+│   649 │   │   │   raise TypeError('data must be str, not %s' %               │
+│   650 │   │   │   │   │   │   │   data.__class__.__name__)                   │
+│ ❱ 651 │   │   with self.open(mode='w', encoding=encoding, errors=errors,     │
+│       newline=newline) as f:                                                 │
+│   652 │   │   │   return f.write(data)                                       │
+│   653 │                                                                      │
+│   654 │   def iterdir(self):                                                 │
+│                                                                              │
+│ /software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14. │
+│ 3.0/lib/python3.13/pathlib/_local.py:537 in open                             │
+│                                                                              │
+│   534 │   │   """                                                            │
+│   535 │   │   if "b" not in mode:                                            │
+│   536 │   │   │   encoding = io.text_encoding(encoding)                      │
+│ ❱ 537 │   │   return io.open(self, mode, buffering, encoding, errors,        │
+│       newline)                                                               │
+│   538 │                                                                      │
+│   539 │   def read_text(self, encoding=None, errors=None, newline=None):     │
+│   540 │   │   """                                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+FileNotFoundError: [Errno 2] No such file or directory: 
+'results/entropy_analysis/llama31_8b/agent/lite_2798786/shard_0/astropy__astropy
+-12907/snapkv/sampled_prefill/gold/result.json'

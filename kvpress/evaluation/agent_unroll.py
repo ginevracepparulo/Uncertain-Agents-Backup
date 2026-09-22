@@ -158,6 +158,10 @@ def gold_baseline(branches: list[dict], env_config: dict, out_dir: Path, test_co
     """Does the recorded trajectory itself pass the test? Replays every command of the last
     usable turn's prefix plus that turn's own action, then runs the check."""
     last = branches[-1]
+    # make_environment only creates `workdir` for environment_class == "local"; for docker/
+    # singularity the container gets its own /testbed and nothing else touches this host
+    # path, so it needs creating explicitly for the `gold/result.json` write in `main` below.
+    (out_dir / "gold").mkdir(parents=True, exist_ok=True)
     env = make_environment(env_config, out_dir / "gold" / "workdir")
     # The last turn's own action is not in its prefix (that is what a prefix is), so it comes
     # from the completion; a turn mini rejected as a FormatError has none and adds nothing.

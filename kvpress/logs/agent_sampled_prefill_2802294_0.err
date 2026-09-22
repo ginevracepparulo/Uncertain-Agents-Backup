@@ -1,0 +1,5 @@
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) hpc_sysenv/.1   2) hpc/.2.1.0
+[2026-09-22T09:51:58.430] error: *** JOB 2802295 ON n199 CANCELLED AT 2026-09-22T09:51:58 DUE to SIGNAL Terminated ***

@@ -1,0 +1,136 @@
+task 0: model=unsloth/Llama-3.1-8B-Instruct press=snapkv run=lite_2798786 shard=0
+2.13.0+cu130 NVIDIA GH200 120GB
+shard 0: 1 completed instance(s): astropy__astropy-12907
+=== instance astropy__astropy-12907 ===
+/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fuzzywuzzy/fuzz.py:11: UserWarning: Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning
+  warnings.warn('Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning')
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+minisweagent.environment: ERROR: Error building image                           
+docker://docker.io/swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest, 
+stdout: b'', stderr: b"WARNING: 'nodev' mount option set on /scratch/local, it  
+could be a source of failure during build process\nINFO:    Starting            
+build...\nINFO:    Fetching OCI image...\nFATAL:   While performing build:      
+conveyor failed to get: no child with platform linux/arm64 in index             
+docker.io/swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest\n"        
+(attempt 1/3)                                                                   
+2026-09-22 08:32:08,097 ERROR minisweagent.environment: Error building image docker://docker.io/swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest, stdout: b'', stderr: b"WARNING: 'nodev' mount option set on /scratch/local, it could be a source of failure during build process\nINFO:    Starting build...\nINFO:    Fetching OCI image...\nFATAL:   While performing build: conveyor failed to get: no child with platform linux/arm64 in index docker.io/swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest\n" (attempt 1/3)
+minisweagent.environment: ERROR: Error building image                           
+docker://docker.io/swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest, 
+stdout: b'', stderr: b"WARNING: 'nodev' mount option set on /scratch/local, it  
+could be a source of failure during build process\nINFO:    Starting            
+build...\nINFO:    Fetching OCI image...\nFATAL:   While performing build:      
+conveyor failed to get: no child with platform linux/arm64 in index             
+docker.io/swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest\n"        
+(attempt 2/3)                                                                   
+2026-09-22 08:32:09,650 ERROR minisweagent.environment: Error building image docker://docker.io/swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest, stdout: b'', stderr: b"WARNING: 'nodev' mount option set on /scratch/local, it could be a source of failure during build process\nINFO:    Starting build...\nINFO:    Fetching OCI image...\nFATAL:   While performing build: conveyor failed to get: no child with platform linux/arm64 in index docker.io/swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest\n" (attempt 2/3)
+minisweagent.environment: ERROR: Error building image                           
+docker://docker.io/swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest, 
+stdout: b'', stderr: b"WARNING: 'nodev' mount option set on /scratch/local, it  
+could be a source of failure during build process\nINFO:    Starting            
+build...\nINFO:    Fetching OCI image...\nFATAL:   While performing build:      
+conveyor failed to get: no child with platform linux/arm64 in index             
+docker.io/swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest\n"        
+(attempt 3/3)                                                                   
+2026-09-22 08:32:11,146 ERROR minisweagent.environment: Error building image docker://docker.io/swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest, stdout: b'', stderr: b"WARNING: 'nodev' mount option set on /scratch/local, it could be a source of failure during build process\nINFO:    Starting build...\nINFO:    Fetching OCI image...\nFATAL:   While performing build: conveyor failed to get: no child with platform linux/arm64 in index docker.io/swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest\n" (attempt 3/3)
+╭───────────────────── Traceback (most recent call last) ──────────────────────╮
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/e │
+│ valuation/agent_unroll.py:380 in main                                        │
+│                                                                              │
+│   377 │   run_task = task or config.get("run", {}).get("task", "")           │
+│   378 │                                                                      │
+│   379 │   branches = load_agent_branches(trajectory_path,                    │
+│       n_samples)[::turn_stride]                                              │
+│ ❱ 380 │   gold = gold_baseline(branches, env_config, output_dir,             │
+│       test_command)                                                          │
+│   381 │   logger.info(f"gold trajectory: success={gold['gold_success']}      │
+│       replay_mismatches={gold['gold_replay_mismatches']}")                   │
+│   382 │   (output_dir / "gold" / "result.json").write_text(json.dumps(gold,  │
+│       indent=2))                                                             │
+│   383                                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/e │
+│ valuation/agent_unroll.py:161 in gold_baseline                               │
+│                                                                              │
+│   158 │   """Does the recorded trajectory itself pass the test? Replays      │
+│       every command of the last                                              │
+│   159 │   usable turn's prefix plus that turn's own action, then runs the    │
+│       check."""                                                              │
+│   160 │   last = branches[-1]                                                │
+│ ❱ 161 │   env = make_environment(env_config, out_dir / "gold" / "workdir")   │
+│   162 │   # The last turn's own action is not in its prefix (that is what a  │
+│       prefix is), so it comes                                                │
+│   163 │   # from the completion; a turn mini rejected as a FormatError has   │
+│       none and adds nothing.                                                 │
+│   164 │   commands = last["replay_commands"] + ([last["gold_action"]] if     │
+│       last["gold_action"] else [])                                           │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/e │
+│ valuation/agent_unroll.py:142 in make_environment                            │
+│                                                                              │
+│   139 │   if env_config.get("environment_class", "local") == "local":        │
+│   140 │   │   workdir.mkdir(parents=True, exist_ok=True)                     │
+│   141 │   │   env_config["cwd"] = str(workdir)                               │
+│ ❱ 142 │   return get_environment(env_config, default_type="local")           │
+│   143                                                                        │
+│   144                                                                        │
+│   145 def replay(env, commands: list[str], gold_outputs: list[str]) -> int:  │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/mini-swe- │
+│ agent/src/minisweagent/environments/__init__.py:33 in get_environment        │
+│                                                                              │
+│   30 def get_environment(config: dict, *, default_type: str = "") ->         │
+│      Environment:                                                            │
+│   31 │   config = copy.deepcopy(config)                                      │
+│   32 │   environment_class = config.pop("environment_class", default_type)   │
+│ ❱ 33 │   return get_environment_class(environment_class)(**config)           │
+│   34                                                                         │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/mini-swe- │
+│ agent/src/minisweagent/environments/singularity.py:44 in __init__            │
+│                                                                              │
+│    41 │   │   """Singularity environment. See `SingularityEnvironmentConfig` │
+│       for kwargs."""                                                         │
+│    42 │   │   self.logger = logger or                                        │
+│       logging.getLogger("minisweagent.environment")                          │
+│    43 │   │   self.config = config_class(**kwargs)                           │
+│ ❱  44 │   │   self.sandbox_dir = self._build_sandbox()                       │
+│    45 │                                                                      │
+│    46 │   def _build_sandbox(self) -> Path:                                  │
+│    47 │   │   # Building the sandbox can fail (very rarely), so we retry it  │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/mini-swe- │
+│ agent/src/minisweagent/environments/singularity.py:52 in _build_sandbox      │
+│                                                                              │
+│    49 │   │   for attempt in range(max_retries):                             │
+│    50 │   │   │   sandbox_dir = Path(tempfile.gettempdir()) /                │
+│       f"minisweagent-{uuid.uuid4().hex[:8]}"                                 │
+│    51 │   │   │   try:                                                       │
+│ ❱  52 │   │   │   │   subprocess.run(                                        │
+│    53 │   │   │   │   │   [self.config.executable, "build", "--sandbox",     │
+│       sandbox_dir, self.config.image],                                       │
+│    54 │   │   │   │   │   check=True,                                        │
+│    55 │   │   │   │   │   capture_output=True,                               │
+│                                                                              │
+│ /software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14. │
+│ 3.0/lib/python3.13/subprocess.py:577 in run                                  │
+│                                                                              │
+│    574 │   │   │   raise                                                     │
+│    575 │   │   retcode = process.poll()                                      │
+│    576 │   │   if check and retcode:                                         │
+│ ❱  577 │   │   │   raise CalledProcessError(retcode, process.args,           │
+│    578 │   │   │   │   │   │   │   │   │    output=stdout, stderr=stderr)    │
+│    579 │   return CompletedProcess(process.args, retcode, stdout, stderr)    │
+│    580                                                                       │
+╰──────────────────────────────────────────────────────────────────────────────╯
+CalledProcessError: Command '['apptainer', 'build', '--sandbox', 
+PosixPath('/scratch/local/minisweagent-30c71fe8'), 
+'docker://docker.io/swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest'
+]' returned non-zero exit status 255.
+Exception ignored in: <function SingularityEnvironment.__del__ at 0x400173a85da0>
+Traceback (most recent call last):
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/mini-swe-agent/src/minisweagent/environments/singularity.py", line 139, in __del__
+    self.cleanup()
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/mini-swe-agent/src/minisweagent/environments/singularity.py", line 135, in cleanup
+    shutil.rmtree(self.sandbox_dir, ignore_errors=True)
+AttributeError: 'SingularityEnvironment' object has no attribute 'sandbox_dir'

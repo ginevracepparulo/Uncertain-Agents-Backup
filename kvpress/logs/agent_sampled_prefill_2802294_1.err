@@ -1,0 +1,6 @@
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) hpc_sysenv/.1   2) hpc/.2.1.0
+results/agent_runs/llama31_8b/lite_2798786/shard_1/agent_log.jsonl: 3 recorded instance block(s) but only 2 completed instance(s) in results/agent_runs/llama31_8b/lite_2798786/shard_1/preds.json -- dropping 1 trailing unfinished block(s)
+[2026-09-22T09:51:58.429] error: *** JOB 2802294 ON n200 CANCELLED AT 2026-09-22T09:51:58 DUE to SIGNAL Terminated ***

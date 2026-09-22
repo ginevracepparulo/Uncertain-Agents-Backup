@@ -1,0 +1,5 @@
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) hpc_sysenv/.1   2) hpc/.2.1.0
+/var/lib/slurm/slurmd/job1917284/slurm_script: line 36: mini: command not found
