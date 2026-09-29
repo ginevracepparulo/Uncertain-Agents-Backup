@@ -1,0 +1,30 @@
+{
+  "args": {
+    "trajectory_path": "results/agent_runs/llama32_1b/prime_task_snapkv/agent_log.jsonl",
+    "config_spec": [
+      "default.yaml",
+      "mini_textbased.yaml",
+      "model.model_class=kvpress.mini_swe_agent_model.KVPressLocalModel",
+      "model.model_name=unsloth/Llama-3.2-1B-Instruct",
+      "model.press_name=snapkv",
+      "model.max_new_tokens=512"
+    ],
+    "test_command": "f=$(find . -name prime.py | head -1) && cd \"$(dirname \"$f\")\" && python -c \"from prime import is_prime; assert is_prime(7) and not is_prime(8)\"",
+    "output_dir": "results/agent_unroll/llama32_1b/prime_task_snapkv",
+    "compression_ratios": "[0.0, 0.25, 0.85]",
+    "step_limit": 3,
+    "n_samples": null,
+    "turn_stride": 1,
+    "task": "",
+    "fig_format": "png",
+    "n_mc_samples": 16,
+    "mc_batch_size": 16,
+    "entropy_max_new_tokens": 256,
+    "compute_sequence_KL": true,
+    "n_ece_bins": 3,
+    "ece_bin_strategy": "quantile"
+  },
+  "command": "python evaluation/agent_unroll.py --trajectory_path results/agent_runs/llama32_1b/prime_task_snapkv/agent_log.jsonl -c default.yaml -c mini_textbased.yaml -c model.model_class=kvpress.mini_swe_agent_model.KVPressLocalModel -c model.model_name=unsloth/Llama-3.2-1B-Instruct -c model.press_name=snapkv -c model.max_new_tokens=512 --compression_ratios [0.0, 0.25, 0.85] --step_limit 3 --test_command f=$(find . -name prime.py | head -1) && cd \"$(dirname \"$f\")\" && python -c \"from prime import is_prime; assert is_prime(7) and not is_prime(8)\" --n_mc_samples 16 --mc_batch_size 16 --entropy_max_new_tokens 256 --n_ece_bins 3 -o results/agent_unroll/llama32_1b/prime_task_snapkv",
+  "git_commit": "449def7d8cb0d6fc52de316a31dcb44271debb3b",
+  "timestamp_utc": "2026-09-11T07:54:41.397711+00:00"
+}

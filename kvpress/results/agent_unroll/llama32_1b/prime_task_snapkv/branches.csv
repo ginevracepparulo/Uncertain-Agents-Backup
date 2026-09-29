@@ -1,0 +1,17 @@
+turn,ratio,prompt_length,cache_after_turn,action_f1_vs_gold,branch_turn_rejected,n_steps,exit_status,success
+0,0.25,773,907,0.0,True,3,RepeatedFormatError,False
+0,0.85,773,553,0.064,False,3,LimitsExceeded,False
+1,0.25,953,810,0.0,False,3,LimitsExceeded,True
+1,0.85,953,563,0.0,True,2,Submitted,True
+2,0.25,1081,876,1.0,False,3,LimitsExceeded,True
+2,0.85,1081,412,0.0,False,3,LimitsExceeded,True
+3,0.25,1173,935,1.0,False,3,LimitsExceeded,True
+3,0.85,1173,247,0.0,False,3,LimitsExceeded,True
+4,0.25,1265,1004,1.0,False,3,LimitsExceeded,True
+4,0.85,1265,362,0.0,False,3,LimitsExceeded,True
+5,0.25,1357,1073,1.0,False,3,LimitsExceeded,True
+5,0.85,1357,218,0.0,True,3,LimitsExceeded,True
+6,0.25,1449,1164,1.0,False,3,LimitsExceeded,True
+6,0.85,1449,232,0.0,True,3,LimitsExceeded,True
+7,0.25,1563,1250,1.0,False,3,LimitsExceeded,True
+7,0.85,1563,279,0.0,True,2,Submitted,True

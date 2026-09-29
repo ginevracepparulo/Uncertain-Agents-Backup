@@ -14,6 +14,8 @@ eviction, and rejected turns shown as what they are (the harness's error reply, 
 model's discarded text one click away) rather than as assistant turns.
 
     python evaluation/agent_unroll_viewer.py -o results/entropy_analysis/llama31_8b/agent/lite_2798786/shard_0/astropy__astropy-12907/snapkv/sampled_prefill
+    python evaluation/agent_unroll_viewer.py -o results/agent_unroll/llama32_1b/prime_task_snapkv
+
 Reads `config.json`, `unroll.csv`, `gold/result.json`, every `branches/*/agent.traj.json` and
 `model_log.jsonl`, and the recording named in `config.json`. No model, no GPU.
 """

@@ -17,6 +17,7 @@ fraction per message of the transcript (system prompt, task, each earlier turn a
 observation). `agent_unroll_viewer.py` renders both. Prefill-only presses; for a
 `PrefillDecodingPress` the prefill press is recorded and decode-time evictions are not.
 
+    python evaluation/agent_unroll_retention.py -o results/entropy_analysis/llama31_8b/agent/lite_2798786/shard_0/astropy__astropy-12907/snapkv/sampled_prefill
     python evaluation/agent_unroll_retention.py -o results/agent_unroll/llama32_1b/prime_task_snapkv
 """
 
