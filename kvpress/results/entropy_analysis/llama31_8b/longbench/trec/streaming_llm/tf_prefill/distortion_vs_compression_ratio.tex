@@ -1,0 +1,121 @@
+% This file was created with tikzplotlib v0.10.1.post13.
+\begin{tikzpicture}
+
+\definecolor{darkgrey176}{RGB}{176,176,176}
+\definecolor{steelblue31119180}{RGB}{31,119,180}
+
+\begin{groupplot}[group style={group size=2 by 1}]
+\nextgroupplot[
+tick align=outside,
+tick pos=left,
+title={Information gain (mean ± std over tasks)},
+x grid style={darkgrey176},
+xlabel={Compression ratio},
+xmin=0.215, xmax=0.985,
+xtick style={color=black},
+y grid style={darkgrey176},
+ylabel={IG = H_compressed - H_full (bits/token)},
+ymin=-0.61365, ymax=3.5593,
+ytick style={color=black}
+]
+\path [draw=steelblue31119180, semithick]
+(axis cs:0.25,-0.42397)
+--(axis cs:0.25,1.1459);
+
+\path [draw=steelblue31119180, semithick]
+(axis cs:0.5,-0.19287)
+--(axis cs:0.5,1.6536);
+
+\path [draw=steelblue31119180, semithick]
+(axis cs:0.75,0.095988)
+--(axis cs:0.75,2.4399);
+
+\path [draw=steelblue31119180, semithick]
+(axis cs:0.95,0.43799)
+--(axis cs:0.95,3.3696);
+
+\addplot [semithick, steelblue31119180, mark=-, mark size=3, mark options={solid}, only marks]
+table {%
+0.25 -0.42397
+0.5 -0.19287
+0.75 0.095988
+0.95 0.43799
+};
+\addplot [semithick, steelblue31119180, mark=-, mark size=3, mark options={solid}, only marks]
+table {%
+0.25 1.1459
+0.5 1.6536
+0.75 2.4399
+0.95 3.3696
+};
+\addplot [very thin, black]
+table {%
+0.215 -2.2204e-16
+0.985 -2.2204e-16
+};
+\addplot [semithick, steelblue31119180, mark=*, mark size=3, mark options={solid}]
+table {%
+0.25 0.36098
+0.5 0.73035
+0.75 1.268
+0.95 1.9038
+};
+
+\nextgroupplot[
+tick align=outside,
+tick pos=left,
+title={Distribution shift (mean ± std over tasks)},
+x grid style={darkgrey176},
+xlabel={Compression ratio},
+xmin=0.215, xmax=0.985,
+xtick style={color=black},
+y grid style={darkgrey176},
+ylabel={KL(p_full || p_compressed) (bits/token)},
+ymin=-1.1006, ymax=7.9705,
+ytick style={color=black}
+]
+\path [draw=steelblue31119180, semithick]
+(axis cs:0.25,-0.68828)
+--(axis cs:0.25,1.7495);
+
+\path [draw=steelblue31119180, semithick]
+(axis cs:0.5,-0.61557)
+--(axis cs:0.5,2.3915);
+
+\path [draw=steelblue31119180, semithick]
+(axis cs:0.75,-0.25551)
+--(axis cs:0.75,4.2623);
+
+\path [draw=steelblue31119180, semithick]
+(axis cs:0.95,1.8209)
+--(axis cs:0.95,7.5582);
+
+\addplot [semithick, steelblue31119180, mark=-, mark size=3, mark options={solid}, only marks]
+table {%
+0.25 -0.68828
+0.5 -0.61557
+0.75 -0.25551
+0.95 1.8209
+};
+\addplot [semithick, steelblue31119180, mark=-, mark size=3, mark options={solid}, only marks]
+table {%
+0.25 1.7495
+0.5 2.3915
+0.75 4.2623
+0.95 7.5582
+};
+\addplot [very thin, black]
+table {%
+0.215 -4.4409e-16
+0.985 -4.4409e-16
+};
+\addplot [semithick, steelblue31119180, mark=*, mark size=3, mark options={solid}]
+table {%
+0.25 0.53061
+0.5 0.88795
+0.75 2.0034
+0.95 4.6895
+};
+\end{groupplot}
+
+\end{tikzpicture}

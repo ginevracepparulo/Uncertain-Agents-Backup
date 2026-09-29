@@ -1,0 +1,443 @@
+% This file was created with tikzplotlib v0.10.1.post13.
+\begin{tikzpicture}
+
+\definecolor{darkcyan30151138}{RGB}{30,151,138}
+\definecolor{darkcyan30153138}{RGB}{30,153,138}
+\definecolor{darkcyan30154137}{RGB}{30,154,137}
+\definecolor{darkcyan30155137}{RGB}{30,155,137}
+\definecolor{darkcyan33141140}{RGB}{33,141,140}
+\definecolor{darkcyan38127142}{RGB}{38,127,142}
+\definecolor{darkgrey176}{RGB}{176,176,176}
+\definecolor{darkslateblue5197141}{RGB}{51,97,141}
+\definecolor{darkslateblue5687140}{RGB}{56,87,140}
+\definecolor{darkslateblue5981138}{RGB}{59,81,138}
+\definecolor{darkslateblue6077138}{RGB}{60,77,138}
+\definecolor{darkslateblue6272136}{RGB}{62,72,136}
+\definecolor{darkslateblue6468135}{RGB}{64,68,135}
+\definecolor{darkslateblue6759131}{RGB}{67,59,131}
+\definecolor{darkslateblue6857130}{RGB}{68,57,130}
+\definecolor{darkslateblue6950127}{RGB}{69,50,127}
+\definecolor{darkslateblue7143122}{RGB}{71,43,122}
+\definecolor{gold23122825}{RGB}{231,228,25}
+\definecolor{gold23622826}{RGB}{236,228,26}
+\definecolor{gold25323136}{RGB}{253,231,36}
+\definecolor{greenyellow19122336}{RGB}{191,223,36}
+\definecolor{greenyellow19722333}{RGB}{197,223,33}
+\definecolor{greenyellow21022527}{RGB}{210,225,27}
+\definecolor{indigo68184}{RGB}{68,1,84}
+\definecolor{indigo701295}{RGB}{70,12,95}
+\definecolor{indigo711799}{RGB}{71,17,99}
+\definecolor{indigo7120102}{RGB}{71,20,102}
+\definecolor{indigo7121103}{RGB}{71,21,103}
+\definecolor{indigo7228110}{RGB}{72,28,110}
+\definecolor{mediumseagreen10520491}{RGB}{105,204,91}
+\definecolor{mediumseagreen34167132}{RGB}{34,167,132}
+\definecolor{mediumseagreen38172129}{RGB}{38,172,129}
+\definecolor{mediumseagreen50181122}{RGB}{50,181,122}
+\definecolor{mediumseagreen61187116}{RGB}{61,187,116}
+\definecolor{mediumseagreen62188115}{RGB}{62,188,115}
+\definecolor{mediumseagreen73193109}{RGB}{73,193,109}
+\definecolor{mediumseagreen77194107}{RGB}{77,194,107}
+\definecolor{mediumseagreen9120098}{RGB}{91,200,98}
+\definecolor{teal40122142}{RGB}{40,122,142}
+\definecolor{yellowgreen10920688}{RGB}{109,206,88}
+\definecolor{yellowgreen14121468}{RGB}{141,214,68}
+\definecolor{yellowgreen15721758}{RGB}{157,217,58}
+\definecolor{yellowgreen17021950}{RGB}{170,219,50}
+\definecolor{yellowgreen17522046}{RGB}{175,220,46}
+\definecolor{yellowgreen17822144}{RGB}{178,221,44}
+
+\begin{axis}[
+tick align=outside,
+tick pos=left,
+title={Distribution shift  (n=50 tasks)},
+x grid style={darkgrey176},
+xlabel={Compression ratio},
+xmajorgrids,
+xmin=0.215, xmax=0.985,
+xtick style={color=black},
+y grid style={darkgrey176},
+ylabel={KL(p_full || p_comp) (bits/sequence)},
+ymajorgrids,
+ymin=-2.5135, ymax=52.952,
+ytick style={color=black}
+]
+\addplot [line width=0.27794pt, darkslateblue5197141, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.062855
+0.5 0.72052
+0.75 2.0203
+0.95 3.018
+};
+\addplot [line width=0.56981pt, yellowgreen17021950, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.023577
+0.5 0.08654
+0.75 0.41679
+0.95 6.884
+};
+\addplot [line width=0.39989pt, darkcyan30154137, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.27083
+0.5 0.38471
+0.75 1.9422
+0.95 12.702
+};
+\addplot [line width=0.61632pt, gold23122825, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.57084
+0.5 0.98431
+0.75 1.7151
+0.95 2.8539
+};
+\addplot [line width=0.58758pt, greenyellow19122336, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.42794
+0.5 0.3794
+0.75 1.9264
+0.95 2.5272
+};
+\addplot [line width=0.12pt, indigo68184, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.24683
+0.5 0.53669
+0.75 1.5924
+0.95 23.916
+};
+\addplot [line width=0.52106pt, yellowgreen10920688, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 3.1329
+0.5 6.3083
+0.75 6.344
+0.95 24.055
+};
+\addplot [line width=0.2229pt, darkslateblue6468135, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.14512
+0.5 0.57332
+0.75 0.80269
+0.95 1.151
+};
+\addplot [line width=0.48747pt, mediumseagreen73193109, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.067737
+0.5 0.15987
+0.75 0.21312
+0.95 2.7772
+};
+\addplot [line width=0.13242pt, indigo701295, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.14794
+0.5 0.28877
+0.75 0.32869
+0.95 4.8311
+};
+\addplot [line width=0.22897pt, darkslateblue6272136, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.51503
+0.5 0.46693
+0.75 16.546
+0.95 16.75
+};
+\addplot [line width=0.25738pt, darkslateblue5687140, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.2105
+0.5 0.21264
+0.75 1.0665
+0.95 20.336
+};
+\addplot [line width=0.20206pt, darkslateblue6857130, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.18831
+0.5 0.7247
+0.75 1.264
+0.95 1.3923
+};
+\addplot [line width=0.39549pt, darkcyan30153138, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.74455
+0.5 1.7749
+0.75 3.0353
+0.95 4.3735
+};
+\addplot [line width=0.57465pt, yellowgreen17522046, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.038
+0.5 0.13125
+0.75 0.2163
+0.95 1.0424
+};
+\addplot [line width=0.39081pt, darkcyan30151138, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.1705
+0.5 0.19368
+0.75 0.74358
+0.95 1.2423
+};
+\addplot [line width=0.19281pt, darkslateblue6950127, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.021342
+0.5 0.017269
+0.75 0.11668
+0.95 4.4479
+};
+\addplot [line width=0.42774pt, mediumseagreen34167132, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 22.148
+0.5 22.343
+0.75 23.884
+0.95 26.668
+};
+\addplot [line width=0.3278pt, teal40122142, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.23378
+0.5 0.58099
+0.75 17.076
+0.95 22.24
+};
+\addplot [line width=0.59097pt, greenyellow19722333, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 26.294
+0.5 27.01
+0.75 27.606
+0.95 26.628
+};
+\addplot [line width=0.63666pt, gold25323136, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.73135
+0.5 1.2468
+0.75 6.1598
+0.95 15.246
+};
+\addplot [line width=0.34167pt, darkcyan38127142, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.11849
+0.5 0.33217
+0.75 1.1418
+0.95 24.288
+};
+\addplot [line width=0.52256pt, yellowgreen10920688, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.10867
+0.5 0.51262
+0.75 9.6835
+0.95 21.626
+};
+\addplot [line width=0.14329pt, indigo7120102, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.14327
+0.5 2.4165
+0.75 3.6509
+0.95 28.218
+};
+\addplot [line width=0.37053pt, darkcyan33141140, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.084886
+0.5 1.1016
+0.75 0.98711
+0.95 4.0421
+};
+\addplot [line width=0.15638pt, indigo7228110, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.076342
+0.5 1.6272
+0.75 1.6435
+0.95 1.8659
+};
+\addplot [line width=0.39928pt, darkcyan30154137, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.47249
+0.5 0.68606
+0.75 1.1962
+0.95 11.946
+};
+\addplot [line width=0.62089pt, gold23622826, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.28291
+0.5 0.97781
+0.75 10.309
+0.95 12.373
+};
+\addplot [line width=0.45933pt, mediumseagreen50181122, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.17999
+0.5 0.2605
+0.75 0.43257
+0.95 18.415
+};
+\addplot [line width=0.24602pt, darkslateblue5981138, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.23627
+0.5 0.30195
+0.75 0.29731
+0.95 0.29485
+};
+\addplot [line width=0.13967pt, indigo711799, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 3.1805
+0.5 9.1661
+0.75 22.668
+0.95 28.827
+};
+\addplot [line width=0.50507pt, mediumseagreen9120098, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.10937
+0.5 0.10865
+0.75 0.42659
+0.95 1.1498
+};
+\addplot [line width=0.14568pt, indigo7121103, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.32182
+0.5 0.67201
+0.75 0.3517
+0.95 0.30539
+};
+\addplot [line width=0.51705pt, mediumseagreen10520491, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.067604
+0.5 0.071894
+0.75 0.4624
+0.95 1.9896
+};
+\addplot [line width=0.399pt, darkcyan30154137, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.49354
+0.5 0.84504
+0.75 0.97694
+0.95 17.491
+};
+\addplot [line width=0.57627pt, yellowgreen17822144, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.0076495
+0.5 0.038947
+0.75 0.14794
+0.95 0.98347
+};
+\addplot [line width=0.56123pt, yellowgreen15721758, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 1.0759
+0.5 0.94983
+0.75 2.2602
+0.95 10.665
+};
+\addplot [line width=0.17978pt, darkslateblue7143122, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.13122
+0.5 0.14796
+0.75 0.14326
+0.95 0.78823
+};
+\addplot [line width=0.23939pt, darkslateblue6077138, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.1911
+0.5 0.46514
+0.75 0.82447
+0.95 1.3764
+};
+\addplot [line width=0.20685pt, darkslateblue6759131, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.057552
+0.5 0.32153
+0.75 1.5452
+0.95 41.354
+};
+\addplot [line width=0.43788pt, mediumseagreen38172129, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.42884
+0.5 0.72944
+0.75 2.2975
+0.95 3.5341
+};
+\addplot [line width=0.49086pt, mediumseagreen77194107, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.39529
+0.5 0.57826
+0.75 3.3102
+0.95 21.347
+};
+\addplot [line width=0.54752pt, yellowgreen14121468, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.18783
+0.5 1.0618
+0.75 2.6306
+0.95 5.5817
+};
+\addplot [line width=0.60156pt, greenyellow21022527, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.10851
+0.5 0.043319
+0.75 1.3941
+0.95 6.9883
+};
+\addplot [line width=0.40206pt, darkcyan30155137, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.61793
+0.5 8.9483
+0.75 18.62
+0.95 20.979
+};
+\addplot [line width=0.47443pt, mediumseagreen62188115, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.10618
+0.5 0.52936
+0.75 1.0638
+0.95 3.5463
+};
+\addplot [line width=0.40011pt, darkcyan30154137, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 1.0043
+0.5 1.6744
+0.75 2.4501
+0.95 4.0512
+};
+\addplot [line width=0.4737pt, mediumseagreen61187116, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.11237
+0.5 0.25306
+0.75 1.1105
+0.95 18.923
+};
+\addplot [line width=0.58708pt, greenyellow19122336, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.5146
+0.5 5.0602
+0.75 8.1231
+0.95 50.431
+};
+\addplot [line width=0.3283pt, teal40122142, opacity=0.55, mark=*, mark size=1.5, mark options={solid}]
+table {%
+0.25 0.85533
+0.5 0.87169
+0.75 2.4585
+0.95 4.5548
+};
+\addplot [very thin, black]
+table {%
+0.215 8.8818e-16
+0.985 8.8818e-16
+};
+\end{axis}
+
+\begin{axis}[
+axis y line=right,
+colorbar,
+colorbar style={ylabel={context length (prompt tokens)}},
+colormap/viridis,
+hide x axis,
+hide y axis,
+point meta max=11428,
+point meta min=2084,
+tick align=outside,
+xmin=0, xmax=1,
+xtick pos=left,
+y grid style={darkgrey176},
+ylabel={context length (prompt tokens)},
+ymin=2084, ymax=11428,
+ytick pos=right,
+ytick style={color=black},
+yticklabel style={anchor=west}
+]
+\end{axis}
+
+\end{tikzpicture}

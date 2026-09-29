@@ -1,0 +1,83 @@
+% This file was created with tikzplotlib v0.10.1.post13.
+\begin{tikzpicture}
+
+\definecolor{darkgrey176}{RGB}{176,176,176}
+\definecolor{lightgrey204}{RGB}{204,204,204}
+\definecolor{midnightblue848107}{RGB}{8,48,107}
+\definecolor{powderblue197218238}{RGB}{197,218,238}
+
+\begin{axis}[
+legend cell align={left},
+legend columns=2,
+legend style={
+  fill opacity=0.8,
+  draw opacity=1,
+  text opacity=1,
+  at={(0.5,0.91)},
+  anchor=north,
+  draw=lightgrey204
+},
+tick align=outside,
+tick pos=left,
+title={Answer quality, 0/1 score  (n=150 tasks)},
+x grid style={darkgrey176},
+xlabel={Compression ratio},
+xmin=-0.618, xmax=4.618,
+xtick style={color=black},
+xtick={0,1,2,3,4},
+xticklabels={0,0.25,0.5,0.75,0.95},
+y grid style={darkgrey176},
+ylabel={fraction of tasks},
+ymajorgrids,
+ymin=0, ymax=1.28,
+ytick style={color=black}
+]
+\draw[draw=black,fill=midnightblue848107,very thin] (axis cs:-0.38,0) rectangle (axis cs:0,0.67333);
+\addlegendimage{ybar,ybar legend,draw=black,fill=midnightblue848107,very thin}
+\addlegendentry{correct}
+
+\draw[draw=black,fill=midnightblue848107,very thin] (axis cs:0.62,0) rectangle (axis cs:1,0.66);
+\draw[draw=black,fill=midnightblue848107,very thin] (axis cs:1.62,0) rectangle (axis cs:2,0.57333);
+\draw[draw=black,fill=midnightblue848107,very thin] (axis cs:2.62,0) rectangle (axis cs:3,0.44);
+\draw[draw=black,fill=midnightblue848107,very thin] (axis cs:3.62,0) rectangle (axis cs:4,0.18);
+\draw[draw=black,fill=powderblue197218238,very thin] (axis cs:-2.7756e-17,0) rectangle (axis cs:0.38,0.32667);
+\addlegendimage{ybar,ybar legend,draw=black,fill=powderblue197218238,very thin}
+\addlegendentry{incorrect}
+
+\draw[draw=black,fill=powderblue197218238,very thin] (axis cs:1,0) rectangle (axis cs:1.38,0.34);
+\draw[draw=black,fill=powderblue197218238,very thin] (axis cs:2,0) rectangle (axis cs:2.38,0.42667);
+\draw[draw=black,fill=powderblue197218238,very thin] (axis cs:3,0) rectangle (axis cs:3.38,0.56);
+\draw[draw=black,fill=powderblue197218238,very thin] (axis cs:4,0) rectangle (axis cs:4.38,0.82);
+\draw (axis cs:-0.19,0.67333) ++(0pt,2pt) node[
+  scale=0.9,
+  anchor=south,
+  text=black,
+  rotate=0.0
+]{0.67};
+\draw (axis cs:0.81,0.66) ++(0pt,2pt) node[
+  scale=0.9,
+  anchor=south,
+  text=black,
+  rotate=0.0
+]{0.66};
+\draw (axis cs:1.81,0.57333) ++(0pt,2pt) node[
+  scale=0.9,
+  anchor=south,
+  text=black,
+  rotate=0.0
+]{0.57};
+\draw (axis cs:2.81,0.44) ++(0pt,2pt) node[
+  scale=0.9,
+  anchor=south,
+  text=black,
+  rotate=0.0
+]{0.44};
+\draw (axis cs:3.81,0.18) ++(0pt,2pt) node[
+  scale=0.9,
+  anchor=south,
+  text=black,
+  rotate=0.0
+]{0.18};
+\end{axis}
+
+\end{tikzpicture}

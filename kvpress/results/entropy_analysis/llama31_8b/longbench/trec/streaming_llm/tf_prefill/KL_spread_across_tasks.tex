@@ -1,0 +1,216 @@
+% This file was created with tikzplotlib v0.10.1.post13.
+\begin{tikzpicture}
+
+\definecolor{darkgrey176}{RGB}{176,176,176}
+\definecolor{darkorange25512714}{RGB}{255,127,14}
+
+\begin{axis}[
+tick align=outside,
+tick pos=left,
+title={Spread of KL divergence across tasks},
+x grid style={darkgrey176},
+xlabel={Compression ratio},
+xmin=0.5, xmax=4.5,
+xtick style={color=black},
+xtick={1,2,3,4},
+xticklabels={0.25,0.5,0.75,0.95},
+y grid style={darkgrey176},
+ylabel={per-task mean KL (bits/token)},
+ymin=-0.59651, ymax=12.695,
+ytick style={color=black}
+]
+\addplot [black]
+table {%
+0.775 0.063112
+1.225 0.063112
+1.225 0.44418
+0.775 0.44418
+0.775 0.063112
+};
+\addplot [black]
+table {%
+1 0.063112
+1 0.0076495
+};
+\addplot [black]
+table {%
+1 0.44418
+1 1.0043
+};
+\addplot [black]
+table {%
+0.8875 0.0076495
+1.1125 0.0076495
+};
+\addplot [black]
+table {%
+0.8875 1.0043
+1.1125 1.0043
+};
+\addplot [black, mark=o, mark size=3, mark options={solid,fill opacity=0}, only marks]
+table {%
+1 5.5369
+1 8.7645
+1 1.0602
+1 1.8114
+1 1.8524
+1 1.5912
+1 1.7718
+1 1.3493
+1 1.5604
+1 8.8552
+1 1.2483
+1 1.6446
+1 2.1364
+1 4.1855
+1 3.1851
+1 1.3718
+1 1.3799
+1 2.5291
+1 1.1544
+};
+\addplot [black]
+table {%
+1.775 0.12722
+2.225 0.12722
+2.225 0.8666
+1.775 0.8666
+1.775 0.12722
+};
+\addplot [black]
+table {%
+2 0.12722
+2 0.017269
+};
+\addplot [black]
+table {%
+2 0.8666
+2 1.7858
+};
+\addplot [black]
+table {%
+1.8875 0.017269
+2.1125 0.017269
+};
+\addplot [black]
+table {%
+1.8875 1.7858
+2.1125 1.7858
+};
+\addplot [black, mark=o, mark size=3, mark options={solid,fill opacity=0}, only marks]
+table {%
+2 5.5857
+2 9.0034
+2 3.0554
+2 2.9828
+2 2.0398
+2 2.3602
+2 5.6654
+2 5.7129
+2 4.759
+2 9.7991
+2 2.8006
+2 2.3416
+2 4.2182
+2 3.5783
+2 3.4644
+2 4.1234
+2 2.1638
+};
+\addplot [black]
+table {%
+2.775 0.4482
+3.225 0.4482
+3.225 2.5927
+2.775 2.5927
+2.775 0.4482
+};
+\addplot [black]
+table {%
+3 0.4482
+3 0.049124
+};
+\addplot [black]
+table {%
+3 2.5927
+3 5.692
+};
+\addplot [black]
+table {%
+2.8875 0.049124
+3.1125 0.049124
+};
+\addplot [black]
+table {%
+2.8875 5.692
+3.1125 5.692
+};
+\addplot [black, mark=o, mark size=3, mark options={solid,fill opacity=0}, only marks]
+table {%
+3 8.2732
+3 5.971
+3 9.2019
+3 7.556
+3 6.2066
+3 5.8962
+3 6.2261
+3 7.2221
+3 6.699
+3 10.641
+3 7.7287
+3 9.6531
+3 6.8861
+3 6.053
+3 6.561
+};
+\addplot [black]
+table {%
+3.775 1.8712
+4.225 1.8712
+4.225 6.9776
+3.775 6.9776
+3.775 1.8712
+};
+\addplot [black]
+table {%
+4 1.8712
+4 0.091884
+};
+\addplot [black]
+table {%
+4 6.9776
+4 12.091
+};
+\addplot [black]
+table {%
+3.8875 0.091884
+4.1125 0.091884
+};
+\addplot [black]
+table {%
+3.8875 12.091
+4.1125 12.091
+};
+\addplot [darkorange25512714]
+table {%
+0.775 0.13149
+1.225 0.13149
+};
+\addplot [darkorange25512714]
+table {%
+1.775 0.32547
+2.225 0.32547
+};
+\addplot [darkorange25512714]
+table {%
+2.775 1.1529
+3.225 1.1529
+};
+\addplot [darkorange25512714]
+table {%
+3.775 4.8666
+4.225 4.8666
+};
+\end{axis}
+
+\end{tikzpicture}

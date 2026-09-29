@@ -1,0 +1,158 @@
+% This file was created with tikzplotlib v0.10.1.post13.
+\begin{tikzpicture}
+
+\definecolor{darkgrey176}{RGB}{176,176,176}
+\definecolor{forestgreen4416044}{RGB}{44,160,44}
+\definecolor{lightgrey}{RGB}{211,211,211}
+\definecolor{lightgrey204}{RGB}{204,204,204}
+\definecolor{steelblue31119180}{RGB}{31,119,180}
+
+\begin{axis}[
+legend cell align={left},
+legend style={fill opacity=0.8, draw opacity=1, text opacity=1, draw=lightgrey204},
+tick align=outside,
+tick pos=left,
+title={Cache composition at compression_ratio=0.75 (n_sink=4)},
+x grid style={darkgrey176},
+xlabel={position in original context},
+xmin=0, xmax=11999,
+xtick style={color=black},
+y grid style={darkgrey176},
+ylabel={task_id},
+ymin=-2.39, ymax=41.39,
+ytick style={color=black},
+ytick={0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38},
+yticklabels={0,10,101,103,105,107,109,110,112,114,116,118,12,121,123,125,127,129,130,132}
+]
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,-0.4) rectangle (axis cs:4,0.4);
+\addlegendimage{ybar,ybar legend,draw=none,fill=forestgreen4416044}
+\addlegendentry{sink (kept)}
+
+\draw[draw=none,fill=lightgrey] (axis cs:4,-0.4) rectangle (axis cs:3746,0.4);
+\addlegendimage{ybar,ybar legend,draw=none,fill=lightgrey}
+\addlegendentry{evicted}
+
+\draw[draw=none,fill=steelblue31119180] (axis cs:3746,-0.4) rectangle (axis cs:4989,0.4);
+\addlegendimage{ybar,ybar legend,draw=none,fill=steelblue31119180}
+\addlegendentry{recent window (kept)}
+
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,0.6) rectangle (axis cs:4,1.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,0.6) rectangle (axis cs:7675,1.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:7675,0.6) rectangle (axis cs:10228,1.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,1.6) rectangle (axis cs:4,2.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,1.6) rectangle (axis cs:5388,2.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:5388,1.6) rectangle (axis cs:7178,2.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,2.6) rectangle (axis cs:4,3.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,2.6) rectangle (axis cs:8302,3.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:8302,2.6) rectangle (axis cs:11063,3.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,3.6) rectangle (axis cs:4,4.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,3.6) rectangle (axis cs:7915,4.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:7915,3.6) rectangle (axis cs:10547,4.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,4.6) rectangle (axis cs:4,5.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,4.6) rectangle (axis cs:1567,5.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:1567,4.6) rectangle (axis cs:2084,5.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,5.6) rectangle (axis cs:4,6.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,5.6) rectangle (axis cs:7019,6.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:7019,5.6) rectangle (axis cs:9353,6.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,6.6) rectangle (axis cs:4,7.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,6.6) rectangle (axis cs:3005,7.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:3005,6.6) rectangle (axis cs:4001,7.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,7.6) rectangle (axis cs:4,8.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,7.6) rectangle (axis cs:6567,8.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:6567,7.6) rectangle (axis cs:8750,8.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,8.6) rectangle (axis cs:4,9.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,8.6) rectangle (axis cs:1787,9.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:1787,8.6) rectangle (axis cs:2377,9.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,9.6) rectangle (axis cs:4,10.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,9.6) rectangle (axis cs:3087,10.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:3087,9.6) rectangle (axis cs:4110,10.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,10.6) rectangle (axis cs:4,11.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,10.6) rectangle (axis cs:3469,11.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:3469,10.6) rectangle (axis cs:4620,11.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,11.6) rectangle (axis cs:4,12.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,11.6) rectangle (axis cs:2725,12.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:2725,11.6) rectangle (axis cs:3627,12.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,12.6) rectangle (axis cs:4,13.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,12.6) rectangle (axis cs:5329,13.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:5329,12.6) rectangle (axis cs:7099,13.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,13.6) rectangle (axis cs:4,14.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,13.6) rectangle (axis cs:7741,14.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:7741,13.6) rectangle (axis cs:10315,14.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,14.6) rectangle (axis cs:4,15.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,14.6) rectangle (axis cs:5266,15.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:5266,14.6) rectangle (axis cs:7015,15.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,15.6) rectangle (axis cs:4,16.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,15.6) rectangle (axis cs:2600,16.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:2600,15.6) rectangle (axis cs:3461,16.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,16.6) rectangle (axis cs:4,17.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,16.6) rectangle (axis cs:5763,17.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:5763,16.6) rectangle (axis cs:7678,17.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,17.6) rectangle (axis cs:4,18.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,17.6) rectangle (axis cs:4417,18.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:4417,17.6) rectangle (axis cs:5884,18.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,18.6) rectangle (axis cs:4,19.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,18.6) rectangle (axis cs:7960,19.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:7960,18.6) rectangle (axis cs:10608,19.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,19.6) rectangle (axis cs:4,20.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,19.6) rectangle (axis cs:8575,20.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:8575,19.6) rectangle (axis cs:11428,20.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,20.6) rectangle (axis cs:4,21.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,20.6) rectangle (axis cs:4604,21.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:4604,20.6) rectangle (axis cs:6133,21.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,21.6) rectangle (axis cs:4,22.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,21.6) rectangle (axis cs:7039,22.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:7039,21.6) rectangle (axis cs:9380,22.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,22.6) rectangle (axis cs:4,23.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,22.6) rectangle (axis cs:1933,23.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:1933,22.6) rectangle (axis cs:2572,23.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,23.6) rectangle (axis cs:4,24.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,23.6) rectangle (axis cs:4993,24.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:4993,23.6) rectangle (axis cs:6651,24.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,24.6) rectangle (axis cs:4,25.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,24.6) rectangle (axis cs:2110,25.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:2110,24.6) rectangle (axis cs:2807,25.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,25.6) rectangle (axis cs:4,26.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,25.6) rectangle (axis cs:5380,26.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:5380,25.6) rectangle (axis cs:7167,26.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,26.6) rectangle (axis cs:4,27.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,26.6) rectangle (axis cs:8363,27.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:8363,26.6) rectangle (axis cs:11145,27.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,27.6) rectangle (axis cs:4,28.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,27.6) rectangle (axis cs:6188,28.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:6188,27.6) rectangle (axis cs:8245,28.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,28.6) rectangle (axis cs:4,29.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,28.6) rectangle (axis cs:3316,29.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:3316,28.6) rectangle (axis cs:4416,29.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,29.6) rectangle (axis cs:4,30.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,29.6) rectangle (axis cs:1885,30.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:1885,29.6) rectangle (axis cs:2507,30.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,30.6) rectangle (axis cs:4,31.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,30.6) rectangle (axis cs:6804,31.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:6804,30.6) rectangle (axis cs:9066,31.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,31.6) rectangle (axis cs:4,32.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,31.6) rectangle (axis cs:1966,32.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:1966,31.6) rectangle (axis cs:2615,32.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,32.6) rectangle (axis cs:4,33.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,32.6) rectangle (axis cs:6965,33.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:6965,32.6) rectangle (axis cs:9281,33.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,33.6) rectangle (axis cs:4,34.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,33.6) rectangle (axis cs:5376,34.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:5376,33.6) rectangle (axis cs:7162,34.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,34.6) rectangle (axis cs:4,35.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,34.6) rectangle (axis cs:7762,35.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:7762,34.6) rectangle (axis cs:10344,35.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,35.6) rectangle (axis cs:4,36.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,35.6) rectangle (axis cs:7560,36.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:7560,35.6) rectangle (axis cs:10074,36.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,36.6) rectangle (axis cs:4,37.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,36.6) rectangle (axis cs:2425,37.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:2425,36.6) rectangle (axis cs:3227,37.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,37.6) rectangle (axis cs:4,38.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,37.6) rectangle (axis cs:3227,38.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:3227,37.6) rectangle (axis cs:4297,38.4);
+\draw[draw=none,fill=forestgreen4416044] (axis cs:0,38.6) rectangle (axis cs:4,39.4);
+\draw[draw=none,fill=lightgrey] (axis cs:4,38.6) rectangle (axis cs:2789,39.4);
+\draw[draw=none,fill=steelblue31119180] (axis cs:2789,38.6) rectangle (axis cs:3713,39.4);
+\end{axis}
+
+\end{tikzpicture}

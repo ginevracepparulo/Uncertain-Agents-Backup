@@ -1,0 +1,32 @@
+{
+  "args": {
+    "trajectory_path": "./results/agent_runs/llama31_8b/lite_2798786/shard_1/django__django-10914/agent_log.jsonl",
+    "config_spec": [
+      "swebench_backticks.yaml",
+      "hpc.yaml",
+      "model.model_class=kvpress.mini_swe_agent_model.KVPressLocalModel",
+      "model.model_name=unsloth/Llama-3.1-8B-Instruct",
+      "model.press_name=snapkv",
+      "model.device=cuda",
+      "agent.cost_limit=0",
+      "environment.image=docker://ghcr.io/epoch-research/swe-bench.eval.arm64.django__django-10914"
+    ],
+    "test_command": "true",
+    "output_dir": "results/entropy_analysis/llama31_8b/agent/lite_2798786/shard_1/django__django-10914/snapkv/sampled_prefill",
+    "compression_ratios": "[0.0, 0.25, 0.85]",
+    "step_limit": 8,
+    "n_samples": 10,
+    "turn_stride": 1,
+    "task": "",
+    "fig_format": "png",
+    "n_mc_samples": 25,
+    "mc_batch_size": 8,
+    "entropy_max_new_tokens": null,
+    "compute_sequence_KL": true,
+    "n_ece_bins": 5,
+    "ece_bin_strategy": "quantile"
+  },
+  "command": "python evaluation/agent_unroll.py --trajectory_path ./results/agent_runs/llama31_8b/lite_2798786/shard_1/django__django-10914/agent_log.jsonl -c swebench_backticks.yaml -c hpc.yaml -c model.model_class=kvpress.mini_swe_agent_model.KVPressLocalModel -c model.model_name=unsloth/Llama-3.1-8B-Instruct -c model.press_name=snapkv -c model.device=cuda -c agent.cost_limit=0 -c environment.image=docker://ghcr.io/epoch-research/swe-bench.eval.arm64.django__django-10914 --compression_ratios [0.0, 0.25, 0.85] --step_limit 8 --n_samples 10 --test_command true --n_mc_samples 25 --mc_batch_size 8 -o ./results/entropy_analysis/llama31_8b/agent/lite_2798786/shard_1/django__django-10914/snapkv/sampled_prefill",
+  "git_commit": "b99c5a765effb069001411178724d9728d4ede14",
+  "timestamp_utc": "2026-09-22T07:56:25.360627+00:00"
+}

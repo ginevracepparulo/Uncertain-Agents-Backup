@@ -1,0 +1,500 @@
+regime,task_id,kv_caching,ratio,config_label,n_mc_samples,H_seq,H_seq_se,varentropy_seq,mean_length,confidence,greedy_length,cache_seq_length,KL_seq,KL_seq_se,n_KL_samples,gold,predicted_answer
+sampled,0,full,,full,50,29.58176612854004,2.960757126761983,438.30413818359375,15.960000038146973,0.276721353603851,14,31406,,,0,He is a guest in the home of the Mulvilles.,He is living with the Mulvilles at their house in Wimbledon.
+sampled,0,compressed,0.25,compressed@0.25,50,42.68671798706055,6.009314059753409,1805.5927734375,15.59999942779541,0.1500662875034233,16,23554,9.051076889038086,1.3087309279778265,50,He is a guest in the home of the Mulvilles.,"He is a vagrant, living in the Mulvilles' drawing room."
+sampled,0,compressed,0.5,compressed@0.5,50,152.16636657714844,31.82448079898555,50639.87890625,26.979999542236328,0.020053957486396608,148,15703,39.99467086791992,3.796814074871276,50,He is a guest in the home of the Mulvilles.,"He is a vagrant, a wanderer, a lover of the green, a wanderer, a lover of the green, a wanderer, a lover of the green, a wanderer, a lover of the green, a wanderer, a lover of the green, a wanderer, a lover of the green, a lover of the green, a lover of the green, a lover of the green, a lover of the green, a lover of the green, a lover of the green, a lover of the green, a lover of the green, a lover of the green, a lover of the green, a lover of the green, a lover of the green, a lover of the green, a lover of the"
+sampled,0,compressed,0.75,compressed@0.75,50,112.57550811767578,17.052769088736,14539.8466796875,80.69999694824219,0.3802479128892418,148,7851,123.84605407714844,7.500505516817683,50,He is a guest in the home of the Mulvilles.,HeHCYCPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhpPhp
+sampled,0,compressed,0.95,compressed@0.95,50,334.32659912109375,33.46351791503697,55990.3515625,139.45999145507812,0.1898202753840172,148,1570,162.93832397460938,7.572243207101843,50,He is a guest in the home of the Mulvilles.,HeHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH
+sampled,1,full,,full,50,33.33158493041992,3.4592890755476224,598.3340454101562,18.299999237060547,0.2829466252599226,10,31453,,,0,Because she is in unrequited love with someone else,She is already deeply in love with another man.
+sampled,1,compressed,0.25,compressed@0.25,50,35.813560485839844,4.55339389863141,1036.6697998046875,18.520000457763672,0.26174293084085143,19,23589,18.391490936279297,2.204495847335161,50,Because she is in unrequited love with someone else,"She is entirely engrossed by one object, and friendship could not serve as a substitute."
+sampled,1,compressed,0.5,compressed@0.5,50,432.20648193359375,71.36997574260481,254683.671875,60.89999771118164,0.007304560295737434,148,15726,53.07838439941406,3.9865547040274167,50,Because she is in unrequited love with someone else,"She is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return Mary's feelings, and Ann is to return"
+sampled,1,compressed,0.75,compressed@0.75,50,387.43218994140625,62.3664623415502,194478.78125,69.91999816894531,0.021476781352114834,148,7863,130.48019409179688,9.46303096677407,50,Because she is in unrequited love with someone else,She is not a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a
+sampled,1,compressed,0.95,compressed@0.95,50,244.64950561523438,20.945902231999938,21936.541015625,148.0,0.3179700516746901,148,1572,196.78298950195312,9.68549676868719,50,Because she is in unrequited love with someone else,SheHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHE
+sampled,2,full,,full,50,4.094676971435547,0.3942015828534867,7.769744396209717,10.260000228881836,0.7583357725351254,8,8083,,,0,The Atlas Mountains,On Atlas' mountain within a cavern.
+sampled,2,compressed,0.25,compressed@0.25,50,5.107680320739746,0.6329678869794783,20.03241729736328,7.339999675750732,0.6173372340925559,5,6062,3.523038148880005,0.5061841568691016,50,The Atlas Mountains,On Atlas' mountain.
+sampled,2,compressed,0.5,compressed@0.5,50,3.6926426887512207,1.3534524358446254,91.5916748046875,4.400000095367432,0.5589391136769282,3,4041,47.11410140991211,2.9463915463718076,50,The Atlas Mountains,On Atlas mountain
+sampled,2,compressed,0.75,compressed@0.75,50,37.01448440551758,12.352580306736524,7629.31201171875,22.760000228881836,0.3239189021342654,1,2020,107.62284088134766,3.522077585400146,50,The Atlas Mountains,On
+sampled,2,compressed,0.95,compressed@0.95,50,233.82212829589844,36.326851724998136,65982.0078125,134.27999877929688,0.29909947151159594,148,404,120.00910186767578,3.992706974519292,50,The Atlas Mountains,OnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOnOn
+sampled,3,full,,full,50,2.203707218170166,0.5867680636836689,17.2148380279541,10.639999389648438,0.8662675901120089,9,9085,,,0,To smuggle Socrates out of prison and into a life of exile.,To persuade Socrates to escape from prison.
+sampled,3,compressed,0.25,compressed@0.25,50,4.674654006958008,1.0432113993835146,54.41450119018555,10.34000015258789,0.7309809974112853,9,6813,1.0140680074691772,0.14596133019175467,50,To smuggle Socrates out of prison and into a life of exile.,To persuade Socrates to escape from prison.
+sampled,3,compressed,0.5,compressed@0.5,50,15.409750938415527,3.4105350412476523,581.5874633789062,10.420000076293945,0.35877148938461006,9,4542,4.0535454750061035,0.6311008390447352,50,To smuggle Socrates out of prison and into a life of exile.,To persuade Socrates to escape from prison.
+sampled,3,compressed,0.75,compressed@0.75,50,220.03370666503906,40.516213961203235,82078.1796875,144.72000122070312,0.3485868872270476,148,2271,110.4207992553711,2.189323667838676,50,To smuggle Socrates out of prison and into a life of exile.,ToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToTo
+sampled,3,compressed,0.95,compressed@0.95,50,330.5236511230469,31.536070617627683,49726.1875,148.0,0.2126764331238457,148,454,113.48638153076172,1.690398263446369,50,To smuggle Socrates out of prison and into a life of exile.,ToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToTo
+sampled,4,full,,full,50,33.877655029296875,2.4189260019541083,292.5601501464844,16.299999237060547,0.23677951110795095,11,37095,,,0,Otto was so young.,He wanted to make a point and show his power.
+sampled,4,compressed,0.25,compressed@0.25,50,31.852888107299805,4.2942683855107235,922.0370483398438,14.119999885559082,0.20937044556390225,8,27821,12.625889778137207,1.1663285410316426,50,Otto was so young.,He wanted to break Otto's spirit.
+sampled,4,compressed,0.5,compressed@0.5,50,156.25390625,30.895515704143865,47726.64453125,40.81999969482422,0.07041974272375334,14,18547,44.95724868774414,3.3151680734871873,50,Otto was so young.,He wanted to be a man with a pure silver hand cut off.
+sampled,4,compressed,0.75,compressed@0.75,50,645.735595703125,78.71454360535922,309798.96875,94.19999694824219,0.008638862814184462,148,9273,106.54915618896484,6.054559272835741,50,Otto was so young.,HeLetTheSilverArgotThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePedThePed
+sampled,4,compressed,0.95,compressed@0.95,50,322.9128112792969,36.70594085090314,67366.3046875,148.0,0.22039397263702562,148,1854,186.72879028320312,8.203006546763815,50,Otto was so young.,HeHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHE
+sampled,5,full,,full,50,1.2983617782592773,0.32486501971800064,5.276864051818848,6.019999980926514,0.8611433286030631,5,13545,,,0,Six hours.,At least six hours.
+sampled,5,compressed,0.25,compressed@0.25,50,3.0793473720550537,1.3279953406378575,88.17858123779297,6.319999694824219,0.7133892923579498,5,10158,0.11770333349704742,0.015519518649876027,50,Six hours.,At least six hours.
+sampled,5,compressed,0.5,compressed@0.5,50,98.77471160888672,41.106112684125215,84485.625,18.0,0.02228962270539735,5,6772,1.6260266304016113,0.12411068228117525,50,Six hours.,At least six hours.
+sampled,5,compressed,0.75,compressed@0.75,50,47.5025634765625,18.017755457291287,16231.9755859375,16.959999084472656,0.14350184049672265,5,3386,26.67886734008789,0.7883063895505049,50,Six hours.,At least 1.
+sampled,5,compressed,0.95,compressed@0.95,50,243.69918823242188,40.33709521024041,81354.0625,148.0,0.319388408367649,148,677,73.96586608886719,0.6775305608071394,50,Six hours.,At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At At AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT AT
+sampled,6,full,,full,50,28.827411651611328,5.371099374997055,1442.4354248046875,11.859999656677246,0.18548290483805527,6,31146,,,0,"Lisa, the blacksmith's wife.",A woman in the audience.
+sampled,6,compressed,0.25,compressed@0.25,50,21.809429168701172,3.8241329631593453,731.1996459960938,9.079999923706055,0.18921265149770689,9,23359,5.71589994430542,1.3579402674711178,50,"Lisa, the blacksmith's wife.","A woman, whose identity is not revealed."
+sampled,6,compressed,0.5,compressed@0.5,50,64.59307098388672,14.743479755895486,10868.509765625,12.920000076293945,0.03126161924873455,6,15573,30.219852447509766,6.633795017041527,50,"Lisa, the blacksmith's wife.","A woman, not Lisa."
+sampled,6,compressed,0.75,compressed@0.75,50,420.2218322753906,69.66593724697888,242667.140625,85.25999450683594,0.03283297893163963,1,7786,69.3956298828125,9.821764137936219,50,"Lisa, the blacksmith's wife.",A
+sampled,6,compressed,0.95,compressed@0.95,50,344.9314880371094,27.5198522093597,37867.11328125,147.16000366210938,0.19697419598521998,148,1557,118.2606430053711,14.8713618187357,50,"Lisa, the blacksmith's wife.",AASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASASAS
+sampled,7,full,,full,50,3.7924444675445557,1.0725627505567383,57.5195426940918,7.239999771118164,0.6955285715274073,6,46745,,,0,Dr. Janosz Poha,Janosz Poha.
+sampled,7,compressed,0.25,compressed@0.25,50,4.651683807373047,1.4943781469703636,111.6583023071289,6.739999771118164,0.6197847542446681,6,35058,0.7601103782653809,0.2598258363165417,50,Dr. Janosz Poha,Janosz Poha.
+sampled,7,compressed,0.5,compressed@0.5,50,58.72885513305664,31.773942744015887,50479.171875,12.799999237060547,0.041573496697070875,8,23372,6.382621765136719,0.7568053925287825,50,Dr. Janosz Poha,"Janosz, the museum superintendent."
+sampled,7,compressed,0.75,compressed@0.75,50,148.1071014404297,17.061800008535148,14555.2509765625,146.39999389648438,0.4959750407969421,148,11686,41.319515228271484,3.6499983278035555,50,Dr. Janosz Poha,Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Janosl Jan
+sampled,7,compressed,0.95,compressed@0.95,50,250.962890625,20.74348918938181,21514.6171875,148.0,0.3087058630326366,148,2337,103.45802307128906,4.372562937297187,50,Dr. Janosz Poha,JanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJanJan
+sampled,8,full,,full,50,0.9005753993988037,0.17676531190927922,1.5622987747192383,2.8399999141693115,0.8026795100899149,2,31405,,,0,She is an American.,American.
+sampled,8,compressed,0.25,compressed@0.25,50,0.775285005569458,0.1520735315099274,1.156317949295044,2.8999998569488525,0.8308502215205494,2,23553,0.0015778326196596026,0.032617393081839495,50,She is an American.,American.
+sampled,8,compressed,0.5,compressed@0.5,50,222.85504150390625,45.44845466294756,103278.1015625,85.13999938964844,0.16294840706886998,4,15702,10.259794235229492,0.04504234745323958,50,She is an American.,American heiress.
+sampled,8,compressed,0.75,compressed@0.75,50,148.73538208007812,41.84969944635206,87569.8671875,35.02000045776367,0.05265975591875554,1,7851,5.64579439163208,0.4557057936714676,50,She is an American.,American
+sampled,8,compressed,0.95,compressed@0.95,50,355.1993408203125,25.29692422014977,31996.71875,148.0,0.18946515486741586,148,1570,35.683326721191406,1.4334006596802846,50,She is an American.,AmericanUnionUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnitUnit
+sampled,9,full,,full,50,2.6760313510894775,0.9054128002558763,40.988616943359375,6.519999980926514,0.7523968642894606,5,8089,,,0,The scribe.,The lying scribe.
+sampled,9,compressed,0.25,compressed@0.25,50,3.223149299621582,1.6032859438887044,128.5262908935547,6.639999866485596,0.7142920342950312,5,6066,0.4705512225627899,0.29343662184643793,50,The scribe.,The lying scribe.
+sampled,9,compressed,0.5,compressed@0.5,50,273.6167907714844,70.75640209549945,250323.421875,33.279998779296875,0.0033499175415141634,5,4044,35.49448013305664,1.2346044090618662,50,The scribe.,The Witch of Atlas'
+sampled,9,compressed,0.75,compressed@0.75,50,323.2065124511719,41.9332896545215,87920.0390625,90.15999603271484,0.0833421054483867,148,2022,53.62469482421875,1.6677805624225661,50,The scribe.,The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The Witch of The
+sampled,9,compressed,0.95,compressed@0.95,50,307.54736328125,31.311700339090496,49021.12890625,145.55999755859375,0.23118883911637736,148,404,83.26611328125,2.970337671677929,50,The scribe.,TheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheTheThe
+sampled,10,full,,full,50,20.726408004760742,1.7042725670825534,145.2272491455078,13.25999927520752,0.3384283619461549,11,36281,,,0,Because he fought in the first world war.,His knowledge of the First World War and its tactics.
+sampled,10,compressed,0.25,compressed@0.25,50,22.255605697631836,1.4604834061998637,106.65058898925781,15.65999984741211,0.3734079763490328,14,27210,7.431567668914795,1.0367936268999118,50,Because he fought in the first world war.,His experience in the First World War and knowledge of ultronic activity.
+sampled,10,compressed,0.5,compressed@0.5,50,49.122249603271484,3.7480351297692467,702.3883666992188,16.940000534057617,0.13399225115909746,19,18140,17.731916427612305,2.589693976626992,50,Because he fought in the first world war.,His 20th Century experience and knowledge of the world will be useful in the current conflict.
+sampled,10,compressed,0.75,compressed@0.75,50,637.0111083984375,72.35853007766258,261787.84375,110.0,0.018060603447914776,148,9070,77.18233489990234,5.033082207147649,50,Because he fought in the first world war.,HisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHisHis
+sampled,10,compressed,0.95,compressed@0.95,50,245.71226501464844,23.710694448919035,28109.8515625,142.75999450683594,0.3033055259068914,148,1814,150.88922119140625,7.977080204796113,50,Because he fought in the first world war.,HisHisHisIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsisIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsIsisIsIsIsisIsIsIsIsIsIsIsIsIsIsIsIsisIsIsIsIsisIsIsisIsIsIsIsIsIsIsIsIsIsIsisIsIsisIsIs isIsisIsIsisIsIsisIsIs
+sampled,11,full,,full,50,36.71220779418945,2.8701576917969596,411.8902587890625,23.619998931884766,0.3404972592570918,25,16552,,,0,ones that are vague,"Sanitary woolen uniforms, grayish-yellowish color, numbers on metal disks, and a strong smell of carbolic."
+sampled,11,compressed,0.25,compressed@0.25,50,33.82481002807617,2.9814597385930877,444.4551086425781,13.199999809265137,0.16928362690107412,10,12414,29.099252700805664,3.5116623500754596,50,ones that are vague,"Sanitary, uniformed, hairless people."
+sampled,11,compressed,0.5,compressed@0.5,50,153.00331115722656,28.340855006509596,40160.203125,27.719999313354492,0.02179891105526353,148,8276,69.29701232910156,5.8047779266173265,50,ones that are vague,"Sanitary wool, Utopian, and
+with
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number
+on
+a
+number"
+sampled,11,compressed,0.75,compressed@0.75,50,500.046630859375,59.0887706125284,174574.140625,133.8000030517578,0.07498421767034781,148,4138,241.9575958251953,14.871472139426883,50,ones that are vague,SanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansansans
+sampled,11,compressed,0.95,compressed@0.95,50,262.69647216796875,26.1904980384108,34297.109375,148.0,0.2921991389271222,148,827,302.6302185058594,17.89508050414974,50,ones that are vague,SanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSanSan
+sampled,12,full,,full,50,3.085343599319458,0.8404049723663736,35.31402587890625,5.400000095367432,0.6729821210437511,4,11341,,,0,50 years,Fifty years.
+sampled,12,compressed,0.25,compressed@0.25,50,8.797506332397461,3.465115459329512,600.3512573242188,7.119999885559082,0.4246644230595696,4,8505,0.6562694311141968,0.275296718738316,50,50 years,Fifty years.
+sampled,12,compressed,0.5,compressed@0.5,50,63.15682601928711,22.30008933558339,24864.69921875,19.34000015258789,0.10398113459932444,3,5670,6.027280330657959,1.793030363865093,50,50 years,Fifty years
+sampled,12,compressed,0.75,compressed@0.75,50,552.8594970703125,82.00693568229458,336256.875,83.72000122070312,0.010282444931842442,148,2835,27.593475341796875,2.8522184605118124,50,50 years,F 50  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor  Hor
+sampled,12,compressed,0.95,compressed@0.95,50,192.147216796875,33.21552724254125,55163.5625,119.15999603271484,0.3270278787999052,148,567,47.95728302001953,4.970485644186341,50,50 years,"F the
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q
+
+
+
+Q"
+sampled,13,full,,full,50,7.090325832366943,1.2345199924733525,76.20198059082031,6.87999963760376,0.4895164774097783,5,11420,,,0,"Their daughter, Virgine. ",Their daughter Virginie.
+sampled,13,compressed,0.25,compressed@0.25,50,4.761219501495361,0.7635031183425186,29.1468505859375,6.639999866485596,0.6083396122022736,5,8565,0.9549942016601562,0.43330444581995,50,"Their daughter, Virgine. ",Their daughter Virginie.
+sampled,13,compressed,0.5,compressed@0.5,50,110.06795501708984,57.60747564335726,165931.0625,13.799999237060547,0.003971943366298682,4,5710,22.859542846679688,1.3219998348080162,50,"Their daughter, Virgine. ",TheirDaughter.
+sampled,13,compressed,0.75,compressed@0.75,50,77.49578094482422,16.124870396765985,13000.572265625,94.22000122070312,0.5654619300805521,148,2855,44.61019515991211,2.1531558982724928,50,"Their daughter, Virgine. ","Their, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the, the,"
+sampled,13,compressed,0.95,compressed@0.95,50,554.2294921875,38.10502550517451,72599.6484375,148.0,0.07459414073972712,148,571,91.75897216796875,2.774234150548636,50,"Their daughter, Virgine. ",TheirTheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheirtheir
+sampled,14,full,,full,50,5.949735164642334,1.0902378389747012,59.43092727661133,7.859999656677246,0.591740360011967,5,11415,,,0,Grassou,Pierre Grassou.
+sampled,14,compressed,0.25,compressed@0.25,50,2.9459633827209473,0.5932957246555307,17.599990844726562,6.179999828338623,0.7186229331818957,5,8561,1.966362714767456,0.5073899985176128,50,Grassou,Pierre Grassou.
+sampled,14,compressed,0.5,compressed@0.5,50,12.856874465942383,3.477924241735291,604.7978515625,6.920000076293945,0.27587185434798434,4,5707,7.367071151733398,1.8261630598049272,50,Grassou,Pierre Grassou
+sampled,14,compressed,0.75,compressed@0.75,50,125.61785125732422,11.058605423210016,6114.6376953125,148.0,0.5552582130053,148,2853,25.77185821533203,4.233230213100792,50,Grassou,Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou Pierre Grassou
+sampled,14,compressed,0.95,compressed@0.95,50,212.49050903320312,17.838854954669877,15911.2373046875,148.0,0.3696555075164788,148,570,91.62015533447266,3.9402829946750018,50,Grassou,"P
+P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P P"
+sampled,15,full,,full,50,30.475465774536133,3.6241103770981677,656.7088012695312,13.09999942779541,0.1993849551898734,13,46742,,,0,The slime gets into Dana's apartment from the bathtub.,The slime is drawn to Dana's apartment through her emotional state.
+sampled,15,compressed,0.25,compressed@0.25,50,82.98480987548828,28.39711142880557,40319.796875,17.65999984741211,0.03849922834221655,10,35056,9.357579231262207,1.187058730204651,50,The slime gets into Dana's apartment from the bathtub.,The slime flows from the pipes in the building.
+sampled,15,compressed,0.5,compressed@0.5,50,29.562992095947266,4.272667892309061,912.7845458984375,10.559999465942383,0.14363448635347567,5,23371,21.210092544555664,2.7098946571286446,50,The slime gets into Dana's apartment from the bathtub.,The bathtub tries to eat
+sampled,15,compressed,0.75,compressed@0.75,50,295.7113342285156,44.13053258516149,97375.1953125,136.5399932861328,0.22286641624268222,148,11685,76.12458801269531,5.776685698239952,50,The slime gets into Dana's apartment from the bathtub.,TheTheThethe the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the
+sampled,15,compressed,0.95,compressed@0.95,50,658.7251586914062,52.84432916595687,139626.15625,142.72000122070312,0.040793780674526096,148,2337,117.9932861328125,8.735263539330825,50,The slime gets into Dana's apartment from the bathtub.,TheThThThThThThThThThThThThThThThThThThThThThThThThThTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTHTH
+sampled,16,full,,full,50,26.07969093322754,3.829457038659332,733.237060546875,17.239999771118164,0.35044425582495087,15,23218,,,0,That a mule bone is very powerful and can be a weapon.,"Elder Childers argues that the town needs improvements, specifically a jail."
+sampled,16,compressed,0.25,compressed@0.25,50,28.450990676879883,2.8332122537509763,401.3545837402344,14.799999237060547,0.26382179523881194,15,17413,10.204916000366211,2.4555589786158545,50,That a mule bone is very powerful and can be a weapon.,Elder Childers argues that the town needs a jail and other improvements.
+sampled,16,compressed,0.5,compressed@0.5,50,114.4760513305664,35.81087256337103,64120.9296875,19.03999900817871,0.015491299879216224,8,11609,44.74374771118164,4.740402773713564,50,That a mule bone is very powerful and can be a weapon.,E to run the town's needs.
+sampled,16,compressed,0.75,compressed@0.75,50,371.6681823730469,54.54008560224305,148731.046875,134.0,0.14623462362605538,148,5804,179.28964233398438,11.700802506532405,50,That a mule bone is very powerful and can be a weapon.,EVEEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZEVEZE
+sampled,16,compressed,0.95,compressed@0.95,50,242.41226196289062,31.96812621581065,51098.0546875,143.72000122070312,0.3106370534707465,148,1160,184.79212951660156,11.377230636368633,50,That a mule bone is very powerful and can be a weapon.,E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?E?
+sampled,17,full,,full,50,17.509037017822266,1.563131805856585,122.16905212402344,12.59999942779541,0.3816689743399561,11,36281,,,0,Anthony Rogers has previous wartime and combatant experience.,His knowledge of the First World War and its tactics.
+sampled,17,compressed,0.25,compressed@0.25,50,91.68338012695312,42.1592275634884,88870.0234375,23.18000030517578,0.06446770717091961,16,27210,6.493948936462402,1.0063578482698956,50,Anthony Rogers has previous wartime and combatant experience.,His experience in the First World War could provide valuable insights into modern military tactics.
+sampled,17,compressed,0.5,compressed@0.5,50,335.1232604980469,79.62057680022168,316971.8125,37.89999771118164,0.002178720814491161,9,18140,24.209877014160156,1.9815424080602984,50,Anthony Rogers has previous wartime and combatant experience.,His knowledge of the 20th century.
+sampled,17,compressed,0.75,compressed@0.75,50,66.4366455078125,29.00399218211176,42061.578125,11.579999923706055,0.01874709952503037,2,9070,76.85083770751953,3.699463676553755,50,Anthony Rogers has previous wartime and combatant experience.,HisNow
+sampled,17,compressed,0.95,compressed@0.95,50,283.0647277832031,33.329946182074764,55544.265625,137.67999267578125,0.24048832451486607,148,1814,139.11228942871094,5.468674329833625,50,Anthony Rogers has previous wartime and combatant experience.,HisHIsHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISHISH
+sampled,18,full,,full,50,6.182730674743652,0.8362402708117708,34.96488952636719,11.319999694824219,0.6848321620581533,10,32979,,,0,Her face is blurry,"Her face is twisted, misshapen."
+sampled,18,compressed,0.25,compressed@0.25,50,6.214865684509277,0.8034528604861877,32.276824951171875,10.359999656677246,0.6598040178995346,10,24734,1.2623951435089111,0.29126719411760166,50,Her face is blurry,"Her face is twisted, misshapen."
+sampled,18,compressed,0.5,compressed@0.5,50,260.8619689941406,51.37172130657099,131952.6875,53.71999740600586,0.03453118170395707,10,16489,24.28266143798828,1.8383851702458023,50,Her face is blurry,"Her face is twisted, a misphor."
+sampled,18,compressed,0.75,compressed@0.75,50,26.731918334960938,8.996403089829151,4046.763427734375,13.239999771118164,0.2467245010242832,1,8244,97.04820251464844,4.357853817256624,50,Her face is blurry,Her
+sampled,18,compressed,0.95,compressed@0.95,50,205.9014434814453,19.263424702009765,18553.9765625,139.39999389648438,0.3592213741403133,148,1648,128.97154235839844,6.7625574021362285,50,Her face is blurry,Herererererererererer  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT. I.  EXT.
+sampled,19,full,,full,50,18.105209350585938,4.120897433120227,849.0897827148438,8.059999465942383,0.21076335498906582,4,9084,,,0,Two,At least seven.
+sampled,19,compressed,0.25,compressed@0.25,50,114.18235778808594,30.5994549073182,46816.33203125,23.84000015258789,0.03615832321388138,4,6813,6.436175346374512,2.3232230009847714,50,Two,At least five.
+sampled,19,compressed,0.5,compressed@0.5,50,16.49116325378418,3.030132384980533,459.0851135253906,5.5,0.12513928514186948,5,4542,11.036738395690918,3.2236410427132896,50,Two,"At least, seven."
+sampled,19,compressed,0.75,compressed@0.75,50,36.12627410888672,8.059360762395334,3247.664794921875,12.920000076293945,0.1439708620103067,148,2271,39.787803649902344,7.743459626819752,50,Two,"At 
+
+  Answer:"
+sampled,19,compressed,0.95,compressed@0.95,50,228.80691528320312,22.877820010601972,26169.732421875,140.27999877929688,0.3228480051831786,148,454,66.24295043945312,11.408068776226981,50,Two,AtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAtAt
+sampled,20,full,,full,50,6.134842872619629,0.8374264357412657,35.064151763916016,10.019999504089355,0.6541712223344357,7,13540,,,0,because of the division of proceeds from selling the family business.,A family quarrel over money.
+sampled,20,compressed,0.25,compressed@0.25,50,8.805681228637695,1.0943988031035008,59.88543701171875,10.559999465942383,0.5610217573266817,7,10155,1.904595136642456,0.4217156003118532,50,because of the division of proceeds from selling the family business.,A family quarrel over money.
+sampled,20,compressed,0.5,compressed@0.5,50,369.8697509765625,94.09682845346065,442710.65625,36.459999084472656,0.0008834674385570586,7,6770,13.101624488830566,2.460073757151399,50,because of the division of proceeds from selling the family business.,A family quarrel about money.
+sampled,20,compressed,0.75,compressed@0.75,50,397.68780517578125,71.69760717764575,257027.34375,112.47999572753906,0.08623208578666708,148,3385,94.5494613647461,5.443639448863118,50,because of the division of proceeds from selling the family business.,A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A
+sampled,20,compressed,0.95,compressed@0.95,50,193.44427490234375,21.268067686675252,22616.53515625,130.72000122070312,0.3585293535751536,148,677,104.34664154052734,5.809040048843053,50,because of the division of proceeds from selling the family business.,"A)A)A)A)A)A)A)A)A)A)A)A)A)A)A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A""A"""
+sampled,21,full,,full,50,1.355825424194336,0.320331331025163,5.130608081817627,5.579999923706055,0.8449984085126971,5,36273,,,0,2419.,2419 A.D.
+sampled,21,compressed,0.25,compressed@0.25,50,2.161418914794922,0.2855882523351165,4.078032493591309,5.019999980926514,0.7419729312668646,5,27204,0.3161616921424866,0.09212213882392466,50,2419.,2419 A.D.
+sampled,21,compressed,0.5,compressed@0.5,50,37.435302734375,32.990316997946536,54418.05078125,7.599999904632568,0.0329016146528086,4,18136,2.0052313804626465,0.14418987476921505,50,2419.,2419 A.D
+sampled,21,compressed,0.75,compressed@0.75,50,513.884521484375,59.0433500700968,174305.859375,113.0199966430664,0.0427821848354119,148,9068,27.219667434692383,0.6087875586482869,50,2419.,241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241241
+sampled,21,compressed,0.95,compressed@0.95,50,273.0679931640625,23.74517467428909,28191.666015625,148.0,0.27834498342826985,148,1813,65.59990692138672,2.108517620893216,50,2419.,241414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141
+sampled,22,full,,full,50,17.609086990356445,1.633360591323625,133.39334106445312,11.519999504089355,0.3466215725806554,12,59884,,,0,he murdered someone,To escape the city and find work as a harvest hand.
+sampled,22,compressed,0.25,compressed@0.25,50,12.266447067260742,1.058389877450852,56.009456634521484,10.219999313354492,0.43520302120075244,9,44913,8.222168922424316,0.8253120063569377,50,he murdered someone,To escape the harsh city and find work.
+sampled,22,compressed,0.5,compressed@0.5,50,424.2183837890625,53.400769540335276,142582.109375,118.5,0.08362615357437667,11,29942,33.0334358215332,2.588320158928796,50,he murdered someone,To escape the harvest and Bill's desire to run.
+sampled,22,compressed,0.75,compressed@0.75,50,146.16732788085938,18.191567414601746,16546.65625,141.8199920654297,0.48948823761429466,148,14971,115.53380584716797,5.852364139014677,50,he murdered someone,ToToTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTOTO
+sampled,22,compressed,0.95,compressed@0.95,50,281.1827392578125,28.44747215263599,40462.93359375,148.0,0.2679650259273358,148,2994,112.85982513427734,4.772765398674153,50,he murdered someone,ToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToToTo
+sampled,23,full,,full,50,7.907440185546875,1.2585114881364747,79.19255828857422,8.179999351501465,0.511682284920677,4,9086,,,0,Your parents,A miserable slave.
+sampled,23,compressed,0.25,compressed@0.25,50,11.202062606811523,2.3700452016390954,280.855712890625,8.319999694824219,0.39327167631494786,4,6814,1.3078490495681763,0.4630112168207758,50,Your parents,A miserable slave.
+sampled,23,compressed,0.5,compressed@0.5,50,19.123437881469727,4.404447353998073,969.9578247070312,6.259999752044678,0.12033578121333303,3,4543,19.276885986328125,2.6162588137766614,50,Your parents,A slave.
+sampled,23,compressed,0.75,compressed@0.75,50,79.5394058227539,13.268777231484068,8803.0224609375,13.399999618530273,0.016336279451425146,2,2271,55.30877685546875,4.612095330741089,50,Your parents,APOWER
+sampled,23,compressed,0.95,compressed@0.95,50,282.6792297363281,30.472578605608682,46428.90234375,148.0,0.2660935045688881,148,454,102.1392593383789,8.356267822064016,50,Your parents,AADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADAADA
+sampled,24,full,,full,50,4.79567289352417,0.7300030371197791,26.645221710205078,9.319999694824219,0.7000077522046185,7,31409,,,0,Lady Coxon is Ruth's aunt.,Ruth Anvoy's aunt.
+sampled,24,compressed,0.25,compressed@0.25,50,6.767345905303955,1.4375954770432586,103.33403778076172,9.359999656677246,0.6058333614288154,7,23556,0.37067335844039917,0.11121363056058839,50,Lady Coxon is Ruth's aunt.,Ruth Anvoy's aunt.
+sampled,24,compressed,0.5,compressed@0.5,50,37.9984016418457,6.349514391495817,2015.816650390625,13.979999542236328,0.15197916090330335,11,15704,3.6612865924835205,0.6158604825048712,50,Lady Coxon is Ruth's aunt.,Ruth Anvoy's aunt is Lady Coxon.
+sampled,24,compressed,0.75,compressed@0.75,50,545.4739990234375,62.85256558009387,197522.25,148.0,0.07771650652838547,148,7852,98.5289535522461,4.104665641595777,50,Lady Coxon is Ruth's aunt.,RQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ
+sampled,24,compressed,0.95,compressed@0.95,50,280.501953125,28.647525253065055,41034.03515625,148.0,0.26882077236779695,148,1570,131.86538696289062,6.449227788076647,50,Lady Coxon is Ruth's aunt.,RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR
+sampled,25,full,,full,50,6.938597202301025,0.7835050949193939,30.694011688232422,5.039999961853027,0.385097107397848,3,32963,,,0,Reiko is a reporter.,News reporter.
+sampled,25,compressed,0.25,compressed@0.25,50,7.494970321655273,0.8876824419790287,39.39900588989258,4.880000114440918,0.34487500023813794,3,24722,0.7844330668449402,0.15910379859182772,50,Reiko is a reporter.,News reporter.
+sampled,25,compressed,0.5,compressed@0.5,50,117.2044906616211,24.414350448301917,29803.025390625,43.15999984741211,0.15223992301650746,2,16481,7.382880687713623,0.7410835230984479,50,Reiko is a reporter.,News Anchor
+sampled,25,compressed,0.75,compressed@0.75,50,243.23927307128906,44.95034065499393,101026.65625,70.73999786376953,0.09223786648787716,2,8240,30.395376205444336,1.96871915278413,50,Reiko is a reporter.,News...
+sampled,25,compressed,0.95,compressed@0.95,50,478.7857360839844,45.56647787847992,103815.1953125,148.0,0.10620777097772453,148,1648,68.02043914794922,3.267868173954352,50,Reiko is a reporter.,NewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNewsNews
+sampled,26,full,,full,50,27.21318244934082,1.9931568566901838,198.6337127685547,17.719999313354492,0.3449041259511695,22,9087,,,0,Because it violates his belief in the  laws of society.,He believes the laws of Athens have a claim on him and that breaking his agreement with them would be unjust.
+sampled,26,compressed,0.25,compressed@0.25,50,39.47986602783203,4.27505196879962,913.803466796875,15.839999198913574,0.17770843701144282,15,6815,33.70787048339844,3.2887527689673823,50,Because it violates his belief in the  laws of society.,He decides it is unjust because the laws of the city are his parents.
+sampled,26,compressed,0.5,compressed@0.5,50,168.64761352539062,31.577439533629068,49856.734375,48.41999816894531,0.08943505900636722,13,4543,70.68441009521484,4.835135989717611,50,Because it violates his belief in the  laws of society.,He comes with the force of reason and the force of reason.
+sampled,26,compressed,0.75,compressed@0.75,50,1577.16455078125,23.770903629752908,28252.79296875,148.0,0.0006195390052969901,148,2271,110.37007904052734,4.3581253809335845,50,Because it violates his belief in the  laws of society.,"HeIs, S S, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C R, C"
+sampled,26,compressed,0.95,compressed@0.95,50,284.1384582519531,29.297780152683924,42917.99609375,136.4199981689453,0.23605236436245813,148,454,195.7744903564453,8.034620219419988,50,Because it violates his belief in the  laws of society.,HeHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHEHE
