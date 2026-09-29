@@ -403,6 +403,83 @@ def plot_distortion_traces(
     )
 
 
+def _draw_step_panel(
+    ax, steps: pd.DataFrame, column: str, ylabel: str, title: str, se_column: Optional[str] = None
+) -> None:
+    for ratio, group in steps.groupby("ratio", sort=True):
+        group = group.sort_values("step")
+        if se_column is not None and se_column in group and group[se_column].notna().any():
+            ax.errorbar(
+                group["step"], group[column], yerr=group[se_column],
+                marker="o", markersize=4, capsize=3, label=f"ratio={ratio:g}",
+            )
+        else:
+            ax.plot(group["step"], group[column], marker="o", markersize=4, label=f"ratio={ratio:g}")
+    ax.axhline(0, color="black", linewidth=0.5)
+    ax.set_xlabel("trajectory step (task_id)")
+    ax.set_ylabel(ylabel)
+    ax.set_title(title)
+    ax.legend(fontsize="small")
+
+
+def plot_step_traces(
+    per_task: pd.DataFrame,
+    output_dir: Path,
+    delta_column: str,
+    KL_column: str,
+    delta_ylabel: str,
+    KL_ylabel: str,
+    stem: str = "distortion_vs_step",
+    *,
+    panel_stems: tuple[str, str] = ("information_gain_vs_step", "KL_vs_step"),
+    delta_se_column: Optional[str] = None,
+    KL_se_column: Optional[str] = None,
+) -> None:
+    """
+    Information gain and distribution shift against trajectory step (`task_id`), one line per
+    compression ratio.
+
+    The mirror image of `plot_distortion_traces`: that figure puts ratio on the x-axis and a
+    per-task_id line, which is the right view for a QA benchmark where task_id is an arbitrary
+    example index -- a curve across it would encode nothing. For an agent run (`--trajectory_path`),
+    task_id *is* the turn number, so a curve across it is exactly the question "how does distortion
+    change as the trajectory (and its context) grows" -- which `plot_distortion_traces` cannot show,
+    since there task_id only ever sets a line's color, never its position on an axis. `ratio` takes
+    that role here instead: a run sweeps only a handful of ratios, so a legend of a few labelled
+    lines is more direct than the context-length colorbar `plot_distortion_traces` needs for its
+    much larger and continuous task_id space.
+
+    Only meaningful when `task_id` is a trajectory step; the caller checks that (a `span` column
+    on the frame it read `per_task` from, present only for agent runs) before calling this.
+
+    `delta_se_column`/`KL_se_column` name the per-row standard-error columns (e.g. the sampled
+    regime's Monte Carlo `IG_seq_se`/`KL_seq_se`) to draw as error bars; the teacher-forced
+    regime has no such estimate and passes None, which falls back to a plain line.
+    """
+    missing = [c for c in (delta_column, KL_column) if c not in per_task]
+    if per_task.empty or missing or per_task[KL_column].isna().all():
+        return
+
+    steps = per_task.assign(step=per_task["task_id"].astype(int))
+    n_steps = steps["step"].nunique()
+
+    fig, axes = plt.subplots(1, 2, figsize=FIGSIZE, constrained_layout=True)
+    _draw_step_panel(axes[0], steps, delta_column, delta_ylabel, "Information gain vs step", delta_se_column)
+    _draw_step_panel(axes[1], steps, KL_column, KL_ylabel, "Distribution shift vs step", KL_se_column)
+    fig.suptitle(f"Distortion vs trajectory step  (n={n_steps} steps)")
+    _save(fig, output_dir, stem)
+    plt.close(fig)
+
+    for column, ylabel, title, panel_stem, se_column in (
+        (delta_column, delta_ylabel, "Information gain vs step", panel_stems[0], delta_se_column),
+        (KL_column, KL_ylabel, "Distribution shift vs step", panel_stems[1], KL_se_column),
+    ):
+        fig, ax = plt.subplots(figsize=FIGSIZE, constrained_layout=True)
+        _draw_step_panel(ax, steps, column, ylabel, f"{title}  (n={n_steps} steps)", se_column)
+        _save(fig, output_dir, panel_stem)
+        plt.close(fig)
+
+
 BASE_TRACE_WIDTH = 1.0
 MIN_TRACE_WIDTH = 0.3
 MAX_TRACE_WIDTH = 2.6

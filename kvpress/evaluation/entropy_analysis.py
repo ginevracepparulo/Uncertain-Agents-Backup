@@ -458,7 +458,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional, Union
+from typing import Callable, Optional, Union
 
 import pandas as pd
 import torch
@@ -467,12 +467,18 @@ from transformers import AutoModelForCausalLM, AutoTokenizer, DynamicCache, PreT
 
 from evaluate_registry import DATASET_REGISTRY, PRESS_REGISTRY, SCORER_REGISTRY
 
-from agent_tasks import SPANS, load_agent_tasks, token_span_labels
+from agent_tasks import SPANS, executed_action, load_agent_tasks, token_span_labels
+from action_classifier import load_cache, make_classifier, save_cache
+from action_taxonomy import Taxonomy
 
 from entropy_metrics import (
+    CategoricalEntropyEstimate,
+    CategoricalKLEstimate,
     SampledOutput,
     SequenceKLEstimate,
     TeacherForcedOutput,
+    categorical_entropy_estimate,
+    categorical_KL_estimate,
     compute_ece,
     compute_sequence_metrics,
     sequence_entropy_estimate,
@@ -492,6 +498,7 @@ from entropy_plots import (
     plot_quality_traces,
     plot_reliability,
     plot_sampled_distortion,
+    plot_step_traces,
     set_format,
 )
 from kvpress import DecodingPress, PrefillDecodingPress
@@ -913,6 +920,25 @@ def sampled_span_masks(
         for position, label in enumerate(labels):
             masks[label][i, position] = True
     return masks
+
+
+def sampled_categories(
+    tokenizer: PreTrainedTokenizer, sequences: torch.Tensor, lengths: torch.Tensor,
+    classify_fn: Callable[[list[str]], list[str]],
+) -> list[str]:
+    """One action category per row of a sampled batch, via `classify_fn` (built from
+    `action_classifier.make_classifier`, see `entropy_analysis.main` / `agent_unroll.py`).
+
+    A row's command is `executed_action` of its own decoded text -- the same "exactly one
+    fence" rule the recorded rollout uses -- so a draw that emits zero or several fences (a
+    FormatError, had it actually run) gets "" and `classify_fn` labels it `no_action` without
+    a wasted LLM call, exactly like a row with no parsable fence at all.
+    """
+    commands = [
+        executed_action(tokenizer.decode(sequences[i, : int(lengths[i])].tolist(), skip_special_tokens=True))
+        for i in range(sequences.shape[0])
+    ]
+    return classify_fn(commands)
 
 
 def align_width(*tensors: torch.Tensor) -> list[torch.Tensor]:
@@ -1538,7 +1564,8 @@ def process_task_sampled(
     decoding_target_size: Optional[int] = None,
     compute_sequence_KL: bool = True,
     mc_batch_size: Optional[int] = None,
-) -> pd.DataFrame:
+    classify_fn: Optional[Callable[[list[str]], list[str]]] = None,
+) -> tuple[pd.DataFrame, dict[str, list[str]]]:
     """
     Sampled regime. For each KV-caching config -- `full` attention plus every user
     compression ratio (0.0 skipped, == full) -- this does two passes over the prompt:
@@ -1554,11 +1581,26 @@ def process_task_sampled(
     on one common set of sequences, and the compressed configs' own draws are different
     strings that cannot be differenced against full's.
 
-    Returns the long `per_config` layout: one row per (task, kv_caching, ratio). `full`
-    is `kv_caching="full", ratio=NaN`; each compressed config is `kv_caching="compressed",
-    ratio=r`. `config_label` ("full" / "compressed@r") is a convenience key for grouping
-    and per-config plots. The KL columns are NaN on the `full` row (KL against itself is 0
-    by construction and carries no information).
+    With `classify_fn` set (agent tasks only -- ignored otherwise), each config's draws are
+    additionally mapped onto action categories (`sampled_categories`, `action_classifier.py`)
+    and get a *categorical* entropy `H_cat`/KL `KL_cat` alongside the token-level `H_seq`/
+    `KL_seq`: an uncertainty measured over what the agent decided to do rather than the exact
+    tokens it emitted, so a draw that only reorders `ls`'s flags does not count as a different
+    outcome from another draw of the same command. Unlike `KL_seq`, `KL_cat` needs no common
+    re-scored samples -- it is a plug-in estimate from each config's own category counts
+    (`categorical_KL_estimate`) -- so it costs no extra inference pass, only the classifier
+    calls `classify_fn` makes (which `action_classifier.classify_actions` caches by exact
+    command string across the whole run).
+
+    Returns `(per_config, category_samples)`: `per_config` is the long layout, one row per
+    (task, kv_caching, ratio) -- `full` is `kv_caching="full", ratio=NaN`; each compressed
+    config is `kv_caching="compressed", ratio=r`; `config_label` ("full" / "compressed@r") is
+    a convenience key for grouping and per-config plots. The KL columns are NaN on the `full`
+    row (KL against itself is 0 by construction and carries no information). `category_samples`
+    maps `config_label -> list[str]`, one category per MC draw, empty when `classify_fn` is
+    None or the task isn't an agent turn -- callers that want a per-draw audit trail (e.g.
+    `write_category_samples`) read it from here rather than from `per_config`, which only
+    carries the aggregate `H_cat`/`KL_cat`.
     """
     prompt_ids = build_prompt_ids(tokenizer, task, model.device, max_context_length)
     eos_token_id = tokenizer.eos_token_id if tokenizer.eos_token_id is not None else model.config.eos_token_id
@@ -1570,6 +1612,7 @@ def process_task_sampled(
     )
 
     is_agent = task.messages is not None
+    categorize = classify_fn is not None and is_agent
 
     def config_row(
         kv_caching: str,
@@ -1580,7 +1623,8 @@ def process_task_sampled(
         sampled: Optional[SampledOutput] = None,
         KL_estimate: Optional[SequenceKLEstimate] = None,
         KL_by_span: Optional[dict] = None,
-    ) -> list[dict]:
+        full_categories: Optional[list[str]] = None,
+    ) -> tuple[list[dict], Optional[list[str]]]:
         if sampled is None:
             sampled = run_sampled_task(
                 model, prefilled, press, n_mc_samples, max_new_tokens, eos_token_id, mc_batch_size
@@ -1592,12 +1636,25 @@ def process_task_sampled(
         # the spans re-sum the same draws over a subset of positions. Agent turns only: a QA
         # continuation has no action/reasoning structure to split on.
         span_masks = sampled_span_masks(tokenizer, sampled.sequences, sampled.lengths) if is_agent else {}
+
+        # Categories are a property of the whole draw (the tool call), not a token span, so
+        # they are computed once per config here rather than per span below. `full_categories`
+        # is only passed for a compressed config, once `full`'s own categories are known.
+        categories: Optional[list[str]] = None
+        H_cat_estimate: Optional[CategoricalEntropyEstimate] = None
+        KL_cat_estimate: Optional[CategoricalKLEstimate] = None
+        if categorize:
+            categories = sampled_categories(tokenizer, sampled.sequences, sampled.lengths, classify_fn)
+            H_cat_estimate = categorical_entropy_estimate(categories)
+            if full_categories is not None:
+                KL_cat_estimate = categorical_KL_estimate(full_categories, categories)
+
         rows_out = []
         for span in ("all", *span_masks):
             mask = span_masks.get(span)
             estimate = sequence_entropy_estimate(sampled, mask)
             KL_for_span = KL_estimate if span == "all" else (KL_by_span or {}).get(span)
-            rows_out.append({
+            row = {
                 "regime": "sampled",
                 # Agent runs only, so a QA per_config.csv keeps exactly the columns it had
                 # before spans existed and the replot scripts see no change.
@@ -1619,8 +1676,17 @@ def process_task_sampled(
                 "n_KL_samples": KL_for_span.n_samples if KL_for_span is not None else 0,
                 "gold": gold,
                 "predicted_answer": predicted_answer,
-            })
-        return rows_out
+            }
+            if categorize:
+                # Category is a whole-tool-call quantity: only the unsplit `all` row carries
+                # it, matching the docstring's "not a token span" note above.
+                row["H_cat"] = H_cat_estimate.H_hat if span == "all" else float("nan")
+                row["n_categories_seen"] = H_cat_estimate.n_categories_seen if span == "all" else 0
+                row["KL_cat"] = (
+                    KL_cat_estimate.KL if span == "all" and KL_cat_estimate is not None else float("nan")
+                )
+            rows_out.append(row)
+        return rows_out, categories
 
     # One prefill per config, shared by every pass that runs under it (see `PrefilledPrompt`):
     # for `full` that is the sampling and greedy passes, and for each compressed ratio the
@@ -1632,7 +1698,8 @@ def process_task_sampled(
     full_sampled = run_sampled_task(
         model, full_prefilled, None, n_mc_samples, max_new_tokens, eos_token_id, mc_batch_size
     )
-    rows = config_row("full", "full", float("nan"), None, full_prefilled, sampled=full_sampled)
+    rows, full_categories = config_row("full", "full", float("nan"), None, full_prefilled, sampled=full_sampled)
+    category_samples: dict[str, list[str]] = {"full": full_categories} if full_categories is not None else {}
     # The y^(i) the KL estimator uses are full's draws, so the spans are a property of those
     # sequences and are shared by every compressed config scored against them.
     full_span_masks = sampled_span_masks(tokenizer, full_sampled.sequences, full_sampled.lengths) if is_agent else {}
@@ -1669,15 +1736,16 @@ def process_task_sampled(
                     f"N={KL_estimate.n_samples} (se={KL_estimate.se:.3f}). KL is non-negative by "
                     "definition, so this estimate is variance-dominated -- do not trust its magnitude."
                 )
-        rows.extend(
-            config_row(
-                "compressed", f"compressed@{ratio}", ratio, press, prefilled,
-                KL_estimate=KL_estimate, KL_by_span=KL_by_span,
-            )
+        comp_rows, comp_categories = config_row(
+            "compressed", f"compressed@{ratio}", ratio, press, prefilled,
+            KL_estimate=KL_estimate, KL_by_span=KL_by_span, full_categories=full_categories,
         )
+        rows.extend(comp_rows)
+        if comp_categories is not None:
+            category_samples[f"compressed@{ratio}"] = comp_categories
         del prefilled  # don't hold this ratio's cache while the next ratio prefills
 
-    return pd.DataFrame.from_records(rows)
+    return pd.DataFrame.from_records(rows), category_samples
 
 
 def build_sampled_comparison(per_config: pd.DataFrame) -> pd.DataFrame:
@@ -1702,6 +1770,8 @@ def build_sampled_comparison(per_config: pd.DataFrame) -> pd.DataFrame:
     rows = []
     for _, c in per_config[per_config["kv_caching"] == "compressed"].iterrows():
         f = full.loc[c["task_id"]]
+        H_seq_se_full = f.get("H_seq_se", float("nan"))
+        H_seq_se_comp = c.get("H_seq_se", float("nan"))
         rows.append(
             {
                 "regime": "sampled",
@@ -1710,9 +1780,21 @@ def build_sampled_comparison(per_config: pd.DataFrame) -> pd.DataFrame:
                 "context_length": f.get("cache_seq_length", float("nan")),
                 "H_seq_full": f["H_seq"],
                 "H_seq_comp": c["H_seq"],
+                "H_seq_se_full": H_seq_se_full,
+                "H_seq_se_comp": H_seq_se_comp,
                 "IG_seq": c["H_seq"] - f["H_seq"],
+                # full and compressed are independent Monte Carlo draws (see `config_row`), so
+                # Var(H_comp - H_full) = Var(H_comp) + Var(H_full); each `H_seq_se` is already
+                # a standard error (sqrt of a variance-of-the-mean), so combine in quadrature.
+                "IG_seq_se": (H_seq_se_full**2 + H_seq_se_comp**2) ** 0.5,
                 "KL_seq": c.get("KL_seq", float("nan")),
                 "KL_seq_se": c.get("KL_seq_se", float("nan")),
+                # NaN (via .get's default) whenever the run had classify_fn=None -- the
+                # "H_cat" column is absent from per_config entirely in that case.
+                "H_cat_full": f.get("H_cat", float("nan")),
+                "H_cat_comp": c.get("H_cat", float("nan")),
+                "IG_cat": c.get("H_cat", float("nan")) - f.get("H_cat", float("nan")),
+                "KL_cat": c.get("KL_cat", float("nan")),
                 "confidence_full": f["confidence"],
                 "confidence_comp": c["confidence"],
                 "score_full": f.get("primary_score", float("nan")),
@@ -1869,6 +1951,20 @@ def write_teacher_forced_outputs(
                 f"KL_traces_per_task{suffix}",
             ),
         )
+        # `span` is only set on `records` for an agent run (--trajectory_path); there alone is
+        # task_id a trajectory step rather than an arbitrary QA example index.
+        if "span" in records.columns:
+            plot_step_traces(
+                per_task, out_dir,
+                delta_column="IG", KL_column="KL",
+                delta_ylabel=f"IG = H_comp - H_full ({unit})",
+                KL_ylabel=f"KL(p_full || p_comp) ({unit})",
+                stem=f"distortion_vs_step{suffix}",
+                panel_stems=(
+                    f"information_gain_vs_step{suffix}",
+                    f"KL_vs_step{suffix}",
+                ),
+            )
 
     # Per-position figures; independent of how positions are aggregated, so written once.
     for ratio in ratios:
@@ -2106,9 +2202,10 @@ def aggregate_sampled(
         }
         for metric, value in benchmark.items():
             row[f"{metric}_mean"] = value
-        # KL_seq is absent from records written before it existed, and is all-NaN for the
-        # `full` config (KL against itself is 0 by construction), which pandas renders as NaN.
-        for column in ["primary_score", "H_seq", "confidence", "greedy_length", "KL_seq"]:
+        # KL_seq/KL_cat are absent from records written before they existed (or when
+        # classify_fn was None), and are all-NaN for the `full` config (KL against itself is
+        # 0 by construction), which pandas renders as NaN either way.
+        for column in ["primary_score", "H_seq", "confidence", "greedy_length", "KL_seq", "H_cat", "KL_cat"]:
             if column not in group:
                 continue
             row[f"{column}_mean"] = group[column].mean()
@@ -2116,6 +2213,24 @@ def aggregate_sampled(
         summary_rows.append(row)
 
     return pd.DataFrame(summary_rows), bin_tables, eces, sorted(metric_columns)
+
+
+def write_category_samples(category_samples: dict[str, list[str]], task_id: str, out_dir: Path) -> None:
+    """Append one row per MC draw's action category to `out_dir/categories.csv`: the per-draw
+    audit trail behind the `H_cat`/`KL_cat` aggregates in `records.csv`/`per_config.csv`, for
+    checking a category assignment against the actual command it was given. A no-op when
+    `category_samples` is empty (classify_fn was None for this task, or the task wasn't an
+    agent turn) -- callers should not create `categories.csv` at all in that case.
+    """
+    if not category_samples:
+        return
+    rows = [
+        {"task_id": task_id, "config_label": config_label, "draw": i, "category": category}
+        for config_label, categories in category_samples.items()
+        for i, category in enumerate(categories)
+    ]
+    path = out_dir / "categories.csv"
+    pd.DataFrame(rows).to_csv(path, mode="a", header=not path.exists(), index=False)
 
 
 def write_sampled_outputs(
@@ -2156,6 +2271,31 @@ def write_sampled_outputs(
             delta_ylabel="IG = H(Y|x)_comp - H(Y|x)_full (bits/sequence)",
             KL_ylabel="KL(p_full || p_comp) (bits/sequence)",
         )
+        if "H_cat_full" in comparison and comparison["H_cat_full"].notna().any():
+            plot_distortion_traces(
+                comparison.assign(
+                    context_length=comparison["task_id"].map(
+                        per_config[per_config["kv_caching"] == "full"].set_index("task_id")["cache_seq_length"]
+                    )
+                ),
+                out_dir,
+                delta_column="IG_cat", KL_column="KL_cat",
+                delta_ylabel="IG = H_cat_comp - H_cat_full (bits, action category)",
+                KL_ylabel="KL_cat(p_full || p_comp) (bits, action category)",
+                stem="category_distortion_traces_per_task",
+                panel_stems=("category_information_gain_traces_per_task", "category_KL_traces_per_task"),
+            )
+        # task_id is a trajectory step only for an agent run (--trajectory_path), which is the
+        # only source that writes a `span` column onto per_config; a QA benchmark's task_id is
+        # an arbitrary example index that this plot would misdescribe.
+        if "span" in per_config.columns:
+            plot_step_traces(
+                comparison, out_dir,
+                delta_column="IG_seq", KL_column="KL_seq",
+                delta_ylabel="IG = H(Y|x)_comp - H(Y|x)_full (bits/sequence)",
+                KL_ylabel="KL(p_full || p_comp) (bits/sequence)",
+                delta_se_column="IG_seq_se", KL_se_column="KL_seq_se",
+            )
 
 
 def write_run_config(out_dir: Path, run_args: dict) -> None:
@@ -2231,6 +2371,9 @@ def main(
     n_mc_samples: int = 200,
     mc_batch_size: Optional[int] = None,
     compute_sequence_KL: bool = True,
+    category_model: Optional[str] = None,
+    category_taxonomy_path: Optional[str] = None,
+    category_cache_path: Optional[str] = None,
     compute_bertscore: bool = True,
     ece_metric: str = "rouge-1",
     n_ece_bins: int = 5,
@@ -2284,6 +2427,17 @@ def main(
     Accuracy comes from the `agent` scorer (action / reasoning x exact-match / token-F1),
     and `--ece_metric` picks which of its four scores drives calibration. Requires a
     text-based trajectory; see `agent_tasks` for why toolcall ones are rejected.
+
+    `category_model` (sampled regime + agent trajectories only) turns on the categorical
+    uncertainty axis: an LLM (called via `litellm` as `category_model`, e.g.
+    "gpt-4o-mini" or "claude-haiku-4-5") classifies each MC draw's bash tool call into an
+    action category (`action_taxonomy.py`), and `H_cat`/`KL_cat`/`IG_cat` report entropy/KL
+    over those categories instead of tokens -- see `process_task_sampled`'s docstring for why
+    this needs no extra inference pass. Leave it unset to skip categorization entirely (the
+    default; no `litellm` import, no network calls). `category_taxonomy_path` points at the
+    taxonomy file to load and merge newly-proposed categories into (default: an in-memory
+    taxonomy that starts fresh and is discarded); `category_cache_path` similarly persists the
+    command -> category cache across runs so identical commands are never re-classified.
     """
     run_args = dict(locals())  # exact keyword args main() got (incl. defaults); capture before any locals
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -2338,19 +2492,39 @@ def main(
 
     model_, tokenizer = load_model_and_tokenizer(model, device)
     max_new_tokens = resolve_max_new_tokens(max_new_tokens, max_reference_tokens, tasks)
+
+    # Built once, shared by every task: the cache and any taxonomy growth (new LLM-proposed
+    # categories) both need to accumulate across the whole run, not reset per task. `None`
+    # keeps this module free of any litellm/network dependency, matching `compute_sequence_KL
+    # =False` -> no extra inference pass.
+    classify_fn = None
+    if category_model is not None:
+        taxonomy_path = Path(category_taxonomy_path) if category_taxonomy_path else None
+        cache_path = Path(category_cache_path) if category_cache_path else None
+        taxonomy = Taxonomy.load(taxonomy_path) if taxonomy_path is not None else Taxonomy()
+        category_cache = load_cache(cache_path)
+        classify_fn = make_classifier(taxonomy, category_model, category_cache)
+
     if not teacher_forcing:
         # ---- sampled regime: entropy H(Y|x) + benchmark accuracy + calibration ----
         for task in tasks:
             try:
-                df = process_task_sampled(
+                df, category_samples = process_task_sampled(
                     model_, tokenizer, task, ratios, press_name, n_sink, n_mc_samples, max_new_tokens,
                     max_context_length,
                     decoding_compression_interval, decoding_target_size, compute_sequence_KL, mc_batch_size,
+                    classify_fn,
                 )
             except ContextTooLong as e:
                 logger.warning(f"task {task.task_id}: {e}, skipping")
                 continue
             df.to_csv(records_path, mode="a", header=not records_path.exists(), index=False)
+            write_category_samples(category_samples, task.task_id, out_dir)
+            if classify_fn is not None:
+                if category_taxonomy_path:
+                    taxonomy.save(taxonomy_path)
+                if category_cache_path:
+                    save_cache(category_cache, cache_path)
 
         if not records_path.exists():
             logger.error("No task produced usable records, aborting.")
@@ -2447,6 +2621,11 @@ def main(
                 .round(3)
             )
             logger.info(f"Sampled distortion vs full attention (bits/sequence):\n{distortion.to_string()}")
+            if "IG_cat" in comparison and comparison["IG_cat"].notna().any():
+                cat_distortion = (
+                    comparison.groupby("ratio")[["IG_cat", "KL_cat"]].agg(["mean", "std"]).round(3)
+                )
+                logger.info(f"Sampled distortion vs full attention (bits, action category):\n{cat_distortion.to_string()}")
             n_negative = int((comparison["KL_seq"] < 0).sum())
             if n_negative:
                 logger.warning(

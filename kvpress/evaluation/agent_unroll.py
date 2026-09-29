@@ -48,6 +48,11 @@ and every ratio, computed by `process_task_sampled` on the same model the rollou
 written under `entropy/` with the dataset runs' own writer, except that the calibration target
 (`primary_score`) is the branch's rollout `success` rather than a per-turn text score: the ECE
 and reliability diagram there ask whether uncertainty at turn k predicted solving the task.
+
+Add `--category_model` (needs `--n_mc_samples > 0`) to additionally get `H_cat`/`KL_cat`/
+`IG_cat`: the same H_seq/KL_seq axis, but over the action *category* an LLM assigns to each
+MC draw's tool call instead of over its exact tokens (see `entropy_analysis.action_taxonomy`
+/ `action_classifier`). Per-draw category assignments land in `entropy/categories.csv`.
 """
 
 import json
@@ -59,7 +64,7 @@ import time
 from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import matplotlib
 import pandas as pd
@@ -79,8 +84,15 @@ from minisweagent.utils.serialize import recursive_merge  # noqa: E402
 
 from agent_tasks import SPANS, load_agent_branches, load_agent_tasks  # noqa: E402
 from benchmarks.agent.calculate_metrics import score_turn  # noqa: E402
-from entropy_analysis import Task, process_task_sampled, write_sampled_outputs  # noqa: E402
+from entropy_analysis import (  # noqa: E402
+    Task,
+    process_task_sampled,
+    write_category_samples,
+    write_sampled_outputs,
+)
 from entropy_plots import set_format  # noqa: E402
+from action_classifier import load_cache, make_classifier, save_cache  # noqa: E402
+from action_taxonomy import Taxonomy  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -288,11 +300,13 @@ def plot_success_by_turn(unroll: pd.DataFrame, out_dir: Path, fig_format: str) -
 def entropy_records(
     task: Task, ratios: list[float], model, n_mc_samples: int, max_new_tokens: int,
     compute_sequence_KL: bool, mc_batch_size: Optional[int],
-) -> pd.DataFrame:
-    """The sampled-regime metrics of `entropy_analysis` (H_seq, confidence, KL_seq, per span) for
-    one branch turn's prompt, under full attention and every ratio -- the very function the
-    dataset runs call, pointed at the model the rollouts use. One call per turn: `full`'s draws
-    are shared by all ratios' KL estimates, so one call with the whole ratio list is the sweep.
+    classify_fn: Optional[Callable[[list[str]], list[str]]] = None,
+) -> tuple[pd.DataFrame, dict[str, list[str]]]:
+    """The sampled-regime metrics of `entropy_analysis` (H_seq, confidence, KL_seq, per span,
+    plus H_cat/KL_cat when `classify_fn` is set) for one branch turn's prompt, under full
+    attention and every ratio -- the very function the dataset runs call, pointed at the model
+    the rollouts use. One call per turn: `full`'s draws are shared by all ratios' KL estimates,
+    so one call with the whole ratio list is the sweep.
 
     The press is built by `entropy_analysis.build_comp_press`, the rollout's by
     `KVPressLocalModel._build_press`; they mirror each other by construction (see that module).
@@ -301,6 +315,7 @@ def entropy_records(
     return process_task_sampled(
         model.model, model.tokenizer, task, ratios, cfg.press_name, cfg.n_sink, n_mc_samples, max_new_tokens,
         None, cfg.decoding_compression_interval, cfg.decoding_target_size, compute_sequence_KL, mc_batch_size,
+        classify_fn,
     )
 
 
@@ -361,6 +376,9 @@ def main(
     mc_batch_size: Optional[int] = typer.Option(None, "--mc_batch_size", "--mc-batch-size"),
     entropy_max_new_tokens: Optional[int] = typer.Option(None, "--entropy_max_new_tokens", "--entropy-max-new-tokens", help="Draw length cap (default: the model's max_new_tokens)"),
     compute_sequence_KL: bool = typer.Option(True, "--compute_sequence_KL/--no_compute_sequence_KL", "--compute-sequence-KL/--no-compute-sequence-KL"),
+    category_model: Optional[str] = typer.Option(None, "--category_model", "--category-model", help="litellm model string; classifies each MC draw's tool call into an action category (needs --n_mc_samples > 0). Unset skips categorization entirely"),
+    category_taxonomy_path: Optional[Path] = typer.Option(None, "--category_taxonomy_path", "--category-taxonomy-path", help="Taxonomy JSON to load and merge newly-proposed categories into; unset starts fresh and discards growth"),
+    category_cache_path: Optional[Path] = typer.Option(None, "--category_cache_path", "--category-cache-path", help="command -> category cache, persisted across runs so identical commands are classified once"),
     n_ece_bins: int = typer.Option(5, "--n_ece_bins", "--n-ece-bins"),
     ece_bin_strategy: str = typer.Option("quantile", "--ece_bin_strategy", "--ece-bin-strategy"),
 ) -> None:
@@ -409,6 +427,15 @@ def main(
     model = get_model(config=config.get("model", {}))
     assert type(model).__name__ == "KVPressLocalModel", "agent_unroll needs model.model_class=kvpress.mini_swe_agent_model.KVPressLocalModel"
 
+    # See entropy_analysis.main: built once and shared across turns so the cache and any
+    # taxonomy growth accumulate over the whole run rather than resetting per turn.
+    classify_fn, taxonomy, category_cache = None, None, None
+    if category_model is not None:
+        assert n_mc_samples > 0, "--category_model needs --n_mc_samples > 0"
+        taxonomy = Taxonomy.load(category_taxonomy_path) if category_taxonomy_path else Taxonomy()
+        category_cache = load_cache(category_cache_path)
+        classify_fn = make_classifier(taxonomy, category_model, category_cache)
+
     for i, branch in enumerate(branches):
         for ratio in ratios:
             if (branch["task_id"], ratio) in done:
@@ -422,12 +449,18 @@ def main(
             )
             pd.DataFrame([row]).to_csv(unroll_path, mode="a", header=not unroll_path.exists(), index=False)
         if n_mc_samples > 0 and branch["task_id"] not in entropy_done:
-            records = entropy_records(
+            records, category_samples = entropy_records(
                 tasks[i], ratios, model, n_mc_samples, entropy_max_new_tokens or model.config.max_new_tokens,
-                compute_sequence_KL, mc_batch_size,
+                compute_sequence_KL, mc_batch_size, classify_fn,
             )
             records_path = entropy_dir / "records.csv"
             records.to_csv(records_path, mode="a", header=not records_path.exists(), index=False)
+            write_category_samples(category_samples, branch["task_id"], entropy_dir)
+            if classify_fn is not None:
+                if category_taxonomy_path:
+                    taxonomy.save(category_taxonomy_path)
+                if category_cache_path:
+                    save_cache(category_cache, category_cache_path)
             logger.info(
                 f"task {branch['task_id']} entropy:\n"
                 + records[records["span"] == "all"][["config_label", "H_seq", "confidence", "KL_seq"]].to_string(index=False)

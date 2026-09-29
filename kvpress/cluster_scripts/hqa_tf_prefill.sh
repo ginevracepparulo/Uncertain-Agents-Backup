@@ -6,8 +6,7 @@
 #SBATCH -t 00:30:00
 #SBATCH -o logs/hotpotqa_tf_prefill_%j.out
 #SBATCH -e logs/hotpotqa_tf_prefill_%j.err
-#SBATCH --mail-type=BEGIN,END,FAIL,TIME_LIMIT_80
-#SBATCH --mail-user=your.email@kth.se
+#SBATCH --mail-user=gmce@kth.se
 
 PROJ=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp
 

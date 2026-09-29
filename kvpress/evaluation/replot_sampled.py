@@ -45,6 +45,7 @@ from entropy_plots import (  # noqa: E402
     plot_quality_traces,
     plot_reliability,
     plot_sampled_distortion,
+    plot_step_traces,
     set_format,
     set_tikz,
 )
@@ -174,6 +175,17 @@ def main(
         delta_ylabel="IG = H_comp - H_full (bits/sequence)",
         KL_ylabel="KL(p_full || p_comp) (bits/sequence)",
     )
+    # task_id is a trajectory step only for an agent run (--trajectory_path), which is the only
+    # source that writes a `span` column onto per_config; a QA benchmark's task_id is an
+    # arbitrary example index that this plot would misdescribe.
+    if "span" in per_config.columns:
+        plot_step_traces(
+            comparison, out_dir,
+            delta_column="IG_seq", KL_column="KL_seq",
+            delta_ylabel="IG = H_comp - H_full (bits/sequence)",
+            KL_ylabel="KL(p_full || p_comp) (bits/sequence)",
+            delta_se_column="IG_seq_se", KL_se_column="KL_seq_se",
+        )
     written = f".{fig_format}" + (" and .tex" if tikz else "")
     logger.info(f"Rewrote comparison.csv, summary.csv and all {written} plots in {out_dir}")
 

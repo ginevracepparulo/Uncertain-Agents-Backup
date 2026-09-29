@@ -7,7 +7,7 @@
 #SBATCH -o logs/tf_decode_%j.out
 #SBATCH -e logs/tf_decode_%j.err
 #SBATCH --mail-type=BEGIN,END,FAIL,TIME_LIMIT_80
-#SBATCH --mail-user=your.email@kth.se
+#SBATCH --mail-user=gmce@kth.se
 
 PROJ=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp
 
