@@ -82,7 +82,28 @@ Per task:
   * KL_seq         = (1/N) sum_i [log2 p_full(y^(i)|x)-log2 p_comp(y^(i)|x)]  y^(i) ~ p_full, MC estimate of KL(p_full || p_comp), bits/sequence.
                                                                               KL needs both models evaluated on one common set of sequences.
   * KL_seq_se      = sqrt( varkl_seq / N )                                    varkl_seq = Var_i(log2 p_full(y^(i)) - log2 p_comp(y^(i)) )
-  * IG_seq         = H_seq_comp - H_seq_full                                  extra uncertainty from eviction, bits/sequence   
+  * IG_seq         = H_seq_comp - H_seq_full                                  extra uncertainty from eviction, bits/sequence
+  * H_step         = (1/N) sum_i [ -log2 p(y^(i)|x) / L_i ]                   per-step entropy, bits/token (mean of per-draw ratios)
+  * KL_step        = (1/N) sum_i [ (log2 p_full(y^(i)|x)-log2 p_comp(y^(i)|x)) / L_i ]   per-step KL, bits/token, y^(i) ~ p_full
+  * IG_step        = H_step_comp - H_step_full
+
+The four above are the naive estimators: each step contributes only the log-prob of the token
+that was drawn. Their Rao-Blackwellized (RB) counterparts have the same expectation (chain rule)
+and lower variance, because each step instead contributes the exact expectation over the whole
+next-token distribution:
+  * H_seq_rb       = (1/N) sum_i sum_t H(p(.|x, y^(i)_<t))                    bits/sequence
+  * KL_seq_rb      = (1/N) sum_i sum_t KL(p_full(.|x, y^(i)_<t) || p_comp(.|x, y^(i)_<t)),  y^(i) ~ p_full
+  * H_step_rb / KL_step_rb   the same per-draw sums divided by L_i          bits/token
+H_seq_rb is free (the distribution is already in memory while sampling). KL_seq_rb walks full's
+draws through the full and compressed caches side by side, which is exact only for prefill-only
+presses other than expected_attention; otherwise its columns are NaN (see `supports_KL_rb`).
+
+Convergence study (N_max = n_mc_samples, grid = --convergence_grid): all eight estimators above
+are means of one per-draw term, computed once for the N_max draws. For each grid value N the
+estimate and its standard error are recomputed from the FIRST N draws alone,
+estimate_N = mean(term_1..N), se_N = s_N / sqrt(N) -- no new draws. Converged means estimate_N
+stabilises and se_N falls like 1/sqrt(N) (slope -1/2 on log-log). The points are nested, so
+neighbouring ones are correlated (convergence.csv per task / convergence_summary.csv).
 
 Per (task, kv_caching, ratio):
   * confidence     = exp( -H_seq_nats / mean_length )                         per-token geo-mean prob = 1/perplexity in (0,1] --what is this?
@@ -472,18 +493,33 @@ from action_classifier import load_cache, make_classifier, save_cache
 from action_taxonomy import Taxonomy
 
 from entropy_metrics import (
+    CONVERGENCE_COLUMNS,
     CategoricalEntropyEstimate,
     CategoricalKLEstimate,
+    KL_nats,
+    KL_rb_terms,
+    KL_terms,
+    MeanEstimate,
     SampledOutput,
     SequenceKLEstimate,
     TeacherForcedOutput,
     categorical_entropy_estimate,
     categorical_KL_estimate,
+    check_convergence_grid,
     compute_ece,
     compute_sequence_metrics,
+    convergence_table,
+    default_convergence_grid,
+    entropy_nats,
+    entropy_rb_terms,
+    mean_estimate,
+    per_step_terms,
     sequence_entropy_estimate,
+    sequence_entropy_rb_estimate,
     sequence_confidence,
     sequence_KL_estimate,
+    sequence_KL_rb_estimate,
+    surprisal_terms,
 )
 from entropy_plots import (
     DISTORTION_COMBINED_STEM,
@@ -491,6 +527,7 @@ from entropy_plots import (
     KL_SPREAD_STEM,
     plot_accuracy_vs_ratio,
     plot_cache_composition,
+    plot_convergence,
     plot_dataset_summary,
     plot_distortion_traces,
     plot_entropy_vs_error,
@@ -501,7 +538,7 @@ from entropy_plots import (
     plot_step_traces,
     set_format,
 )
-from kvpress import DecodingPress, PrefillDecodingPress
+from kvpress import AdaKVPress, DecodingPress, PrefillDecodingPress
 from kvpress.presses.base_press import BasePress
 
 logger = logging.getLogger(__name__)
@@ -1156,6 +1193,7 @@ def run_sampled_task(
             cache_seq_length=outs[0].cache_seq_length,  # same prompt and press in every chunk
             sequences=torch.cat([pad_sequences_to(o.sequences, width) for o in outs], dim=0),
             step_logp=torch.cat([pad_matrix_to(o.step_logp, width) for o in outs], dim=0),
+            step_entropy=torch.cat([pad_matrix_to(o.step_entropy, width) for o in outs], dim=0),
         )
     return sample_chunk(model, prefilled, press, n_samples, max_new_tokens, eos_token_id)
 
@@ -1189,6 +1227,9 @@ def sample_chunk(
         # Per-position log-probs, masked the same way `seq_logp` is accumulated, so they sum
         # back to it exactly. Kept so a span of positions can be re-summed on its own.
         step_logps: list[torch.Tensor] = []
+        # Entropy of the whole next-token distribution per position, for the Rao-Blackwellized
+        # estimator: the distribution is already here, so this costs no extra forward pass.
+        step_entropies: list[torch.Tensor] = []
 
         for i in range(max_new_tokens):
             log_probs = torch.log_softmax(next_logits.float(), dim=-1)
@@ -1199,6 +1240,7 @@ def sample_chunk(
             # Only accumulate for samples still active at the start of this step;
             # the step that emits EOS is counted (p(EOS | ...) is part of p(y)).
             step_logps.append(step_logp * active.float())
+            step_entropies.append(entropy_nats(torch.log_softmax(next_logits.double(), dim=-1)) * active.double())
             seq_logp = seq_logp + step_logp * active.float()
             lengths = lengths + active.long()
             active = active & (next_token != eos_token_id)
@@ -1215,6 +1257,7 @@ def sample_chunk(
         cache_seq_length=cache_seq_length,
         sequences=torch.stack(sampled_tokens, dim=1),
         step_logp=torch.stack(step_logps, dim=1),
+        step_entropy=torch.stack(step_entropies, dim=1),
     )
 
 
@@ -1315,6 +1358,135 @@ def score_chunk(
             next_logits = outputs.logits[:, -1, :]
 
     return torch.stack(step_logps, dim=1)
+
+
+def supports_KL_rb(press: BasePress, decode_time_eviction: bool) -> bool:
+    """
+    Whether `score_sequences_KL_rb` can walk the full-attention cache alongside this press's.
+
+    It runs a full-attention forward and a compressed forward on the same model object every
+    decode step, which is exact only if the press is inert during decoding. A prefill-only
+    press is: its hook returns early once `cache_position` is past the prompt. Two kinds are not.
+    A decode-time press (`PrefillDecodingPress`) acts on every decode forward, so it would also
+    prune the full-attention cache and count its steps twice, and re-entering its context per
+    step instead would reset its step counter. `AdaKVPress` (`expected_attention`) leaves
+    `masked_key_indices` on the attention modules after prefill, which the attention patch
+    applies to *any* later decode forward, the full-attention one included.
+    """
+    return not decode_time_eviction and not isinstance(press, AdaKVPress)
+
+
+_KL_RB_SKIP_WARNED: set[tuple[str, bool]] = set()
+
+
+def warn_KL_rb_unsupported(press_name: str, decode_time_eviction: bool) -> None:
+    """Say once per run, not once per task, why the KL_rb columns are NaN."""
+    key = (press_name, decode_time_eviction)
+    if key in _KL_RB_SKIP_WARNED:
+        return
+    _KL_RB_SKIP_WARNED.add(key)
+    reason = "decode-time eviction is on" if decode_time_eviction else f"{press_name} masks keys through AdaKVPress"
+    logger.warning(
+        f"KL_seq_rb/KL_step_rb are NaN for this run: {reason}, so the full-attention cache cannot be "
+        "walked alongside the compressed one (see `supports_KL_rb`). The naive KL_seq/KL_step and "
+        "both entropy estimators are unaffected."
+    )
+
+
+@torch.no_grad()
+def score_sequences_KL_rb(
+    model: PreTrainedModel,
+    full_prompt: Union[torch.Tensor, PrefilledPrompt],
+    comp_prompt: Union[torch.Tensor, PrefilledPrompt],
+    sequences: torch.Tensor,
+    lengths: torch.Tensor,
+    press: BasePress,
+    mc_batch_size: Optional[int] = None,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    args:
+        model: PreTrainedModel, the LM to run
+        full_prompt: the prompt under full attention (tensor, or a `PrefilledPrompt` prefilled with no press)
+        comp_prompt: the same prompt under `press` (tensor, or a `PrefilledPrompt` prefilled under it)
+        sequences: (n_samples, T_max) token ids drawn from `full`
+        lengths: (n_samples,) true length of each row of `sequences`
+        press: the compressed config's press; must satisfy `supports_KL_rb`
+        mc_batch_size: rows per pass; None = all at once. Row order is preserved.
+    outputs:
+        (comp_step_logp, step_KL), both (n_samples, T'): log p_comp(y_t|x, y_<t) of each drawn
+        token in nats -- exactly what `score_sequences_under_press(..., per_step=True)` returns,
+        so the naive KL comes out of this same pass -- and KL(p_full(.|x, y_<t) || p_comp(.|x, y_<t))
+        of the two whole next-token distributions in nats, float64. Both are zero past each
+        row's length.
+
+    The Rao-Blackwellized sequence KL needs both models' full next-token distributions at every
+    position of the same draw, and `full`'s cannot be stored across passes (n_samples x T x
+    vocab). So each round of rows is fed through the full-attention cache and the compressed
+    cache side by side, one token at a time, and the per-step KL is taken while both
+    distributions are in memory. Peak memory is roughly two decode caches, so this needs about
+    half the `mc_batch_size` that `score_sequences_under_press` fits.
+    """
+    assert press is not None, "score_sequences_KL_rb compares against a compressed config"
+    full_prefilled = as_prefilled(model, full_prompt, None)
+    comp_prefilled = as_prefilled(model, comp_prompt, press)
+    logp_parts, KL_parts, start = [], [], 0
+    for size in resolve_mc_chunks(sequences.shape[0], mc_batch_size):
+        rows = slice(start, start + size)
+        width = int(lengths[rows].max().item())
+        logp, step_KL = score_KL_rb_chunk(
+            model, full_prefilled, comp_prefilled, sequences[rows, :width], lengths[rows], press
+        )
+        logp_parts.append(logp)
+        KL_parts.append(step_KL)
+        start += size
+    full_width = max(part.shape[1] for part in logp_parts)
+    return (
+        torch.cat([pad_matrix_to(part, full_width) for part in logp_parts], dim=0),
+        torch.cat([pad_matrix_to(part, full_width) for part in KL_parts], dim=0),
+    )
+
+
+@torch.no_grad()
+def score_KL_rb_chunk(
+    model: PreTrainedModel,
+    full_prefilled: PrefilledPrompt,
+    comp_prefilled: PrefilledPrompt,
+    sequences: torch.Tensor,
+    lengths: torch.Tensor,
+    press: BasePress,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """One side-by-side pass over `sequences`. See `score_sequences_KL_rb`."""
+    device = model.device
+    n_rows, n_steps = sequences.shape
+    prompt_length = comp_prefilled.prompt_length
+    full_cache, full_next = replicate_prefill(full_prefilled, n_rows)
+    comp_cache, comp_next = replicate_prefill(comp_prefilled, n_rows)
+
+    # Held open like `score_chunk`'s; inert for every press `supports_KL_rb` admits, so the
+    # full-attention forward inside it is untouched.
+    with press(model):
+        step_logps: list[torch.Tensor] = []
+        step_KLs: list[torch.Tensor] = []
+        for t in range(n_steps):
+            token = sequences[:, t]
+            in_row = t < lengths
+            # float32 here so the naive log-probs match `score_chunk` bit for bit; the KL is
+            # taken in float64 from the logits, since float32 rounding (~1e-7) can push the KL
+            # of two near-identical distributions below zero.
+            log_q = torch.log_softmax(comp_next.float(), dim=-1)
+            step_logps.append(log_q.gather(1, token.unsqueeze(1)).squeeze(1) * in_row.float())
+            KL = KL_nats(torch.log_softmax(full_next.double(), dim=-1), torch.log_softmax(comp_next.double(), dim=-1))
+            step_KLs.append(KL * in_row.double())
+            if t == n_steps - 1:
+                break
+
+            # Both caches number the token as if nothing had been evicted (see `run_sampled_task`).
+            position_ids = torch.full((n_rows, 1), prompt_length + t, device=device, dtype=torch.long)
+            input_ids = token.unsqueeze(1)
+            full_next = model(input_ids=input_ids, past_key_values=full_cache, position_ids=position_ids).logits[:, -1, :]
+            comp_next = model(input_ids=input_ids, past_key_values=comp_cache, position_ids=position_ids).logits[:, -1, :]
+
+    return torch.stack(step_logps, dim=1), torch.stack(step_KLs, dim=1)
 
 
 @torch.no_grad()
@@ -1565,13 +1737,26 @@ def process_task_sampled(
     compute_sequence_KL: bool = True,
     mc_batch_size: Optional[int] = None,
     classify_fn: Optional[Callable[[list[str]], list[str]]] = None,
-) -> tuple[pd.DataFrame, dict[str, list[str]]]:
+    convergence_grid: Optional[list[int]] = None,
+    mc_score_batch_size: Optional[int] = None,
+) -> tuple[pd.DataFrame, dict[str, list[str]], pd.DataFrame]:
     """
     Sampled regime. For each KV-caching config -- `full` attention plus every user
     compression ratio (0.0 skipped, == full) -- this does two passes over the prompt:
     `run_sampled_task` (n_mc_samples draws -> sequence entropy H(Y|x) and a confidence)
     and `greedy_generate_output` (one deterministic answer, scored against gold later,
     in `main`, by the dataset's benchmark scorer).
+
+    Four sample-mean estimators are reported per (config, span), each the mean of one scalar
+    per draw: `H_seq` (-log2 p(y|x)), `H_step` (that divided by the draw's length, bits/token),
+    `KL_seq` (log2 p_full(y|x) - log2 p_comp(y|x), y ~ p_full) and `KL_step` (that divided by
+    the draw's length), each also in a Rao-Blackwellized `_rb` variant that sums the entropy /
+    KL of the whole next-token distribution per step instead of the sampled token's log-prob
+    (`sequence_entropy_rb_estimate`, `sequence_KL_rb_estimate`; the KL one only where
+    `supports_KL_rb`). The draws' count n_mc_samples is N_max: the per-draw terms are
+    computed once, and `convergence_table` then recomputes the estimate and its standard error
+    from the first N of them for every N in `convergence_grid` (default: powers of two from 2 up
+    to N_max), tracing how the estimate settles and its error bar shrinks with N.
 
     With `compute_sequence_KL`, each *compressed* config additionally gets a third pass:
     `score_sequences_under_press` re-scores the sequences the `full` config drew, giving
@@ -1592,16 +1777,22 @@ def process_task_sampled(
     calls `classify_fn` makes (which `action_classifier.classify_actions` caches by exact
     command string across the whole run).
 
-    Returns `(per_config, category_samples)`: `per_config` is the long layout, one row per
-    (task, kv_caching, ratio) -- `full` is `kv_caching="full", ratio=NaN`; each compressed
+    Returns `(per_config, category_samples, convergence)`: `per_config` is the long layout, one
+    row per (task, kv_caching, ratio) -- `full` is `kv_caching="full", ratio=NaN`; each compressed
     config is `kv_caching="compressed", ratio=r`; `config_label` ("full" / "compressed@r") is
     a convenience key for grouping and per-config plots. The KL columns are NaN on the `full`
     row (KL against itself is 0 by construction and carries no information). `category_samples`
     maps `config_label -> list[str]`, one category per MC draw, empty when `classify_fn` is
     None or the task isn't an agent turn -- callers that want a per-draw audit trail (e.g.
     `write_category_samples`) read it from here rather than from `per_config`, which only
-    carries the aggregate `H_cat`/`KL_cat`.
+    carries the aggregate `H_cat`/`KL_cat`. `convergence` is one row per (config, span, metric,
+    N) with `CONVERGENCE_COLUMNS` (empty when no grid value fits, i.e. n_mc_samples < 2).
     """
+    grid = convergence_grid if convergence_grid is not None else default_convergence_grid(n_mc_samples)
+    check_convergence_grid(grid, n_mc_samples)
+    # The KL scoring passes hold more per row than sampling (the RB one holds two caches), so
+    # they get their own batch size; unset, they share the sampling pass's.
+    score_batch_size = mc_score_batch_size if mc_score_batch_size is not None else mc_batch_size
     prompt_ids = build_prompt_ids(tokenizer, task, model.device, max_context_length)
     eos_token_id = tokenizer.eos_token_id if tokenizer.eos_token_id is not None else model.config.eos_token_id
     gold = task.answer or ""
@@ -1621,10 +1812,14 @@ def process_task_sampled(
         press: Optional[BasePress],
         prefilled: PrefilledPrompt,
         sampled: Optional[SampledOutput] = None,
-        KL_estimate: Optional[SequenceKLEstimate] = None,
-        KL_by_span: Optional[dict] = None,
+        KL_inputs_by_span: Optional[dict[str, dict]] = None,
         full_categories: Optional[list[str]] = None,
-    ) -> tuple[list[dict], Optional[list[str]]]:
+    ) -> tuple[list[dict], Optional[list[str]], list[pd.DataFrame]]:
+        """`KL_inputs_by_span` maps span ("all" or a span name) to what the KL estimators need
+        for `full`'s draws scored under this config: `logp_full`/`logp_comp` (n_mc_samples,)
+        nats summed over the span, `lengths` (n_mc_samples,) tokens in the span, and `step_KL`
+        (n_mc_samples, T) nats restricted to the span, or None where `supports_KL_rb` rules the
+        Rao-Blackwellized KL out. None for `full` itself."""
         if sampled is None:
             sampled = run_sampled_task(
                 model, prefilled, press, n_mc_samples, max_new_tokens, eos_token_id, mc_batch_size
@@ -1649,11 +1844,51 @@ def process_task_sampled(
             if full_categories is not None:
                 KL_cat_estimate = categorical_KL_estimate(full_categories, categories)
 
-        rows_out = []
+        nan_step = MeanEstimate(value=float("nan"), se=float("nan"), n_samples=0)
+
+        def KL_field(est: Optional[SequenceKLEstimate], field: str) -> float:
+            return getattr(est, field) if est is not None else float("nan")
+
+        rows_out, convergence_frames = [], []
         for span in ("all", *span_masks):
             mask = span_masks.get(span)
             estimate = sequence_entropy_estimate(sampled, mask)
-            KL_for_span = KL_estimate if span == "all" else (KL_by_span or {}).get(span)
+            H_rb_estimate = sequence_entropy_rb_estimate(sampled, mask)
+            H_seq_terms, H_lengths = surprisal_terms(sampled, mask)
+            H_seq_rb_terms, _ = entropy_rb_terms(sampled, mask)
+            # One per-draw term per metric; the per-step versions divide by each draw's length.
+            metric_terms = {
+                "H_seq": H_seq_terms,
+                "H_step": per_step_terms(H_seq_terms, H_lengths),
+                "H_seq_rb": H_seq_rb_terms,
+                "H_step_rb": per_step_terms(H_seq_rb_terms, H_lengths),
+            }
+            KL_estimate: Optional[SequenceKLEstimate] = None
+            KL_rb_estimate: Optional[SequenceKLEstimate] = None
+            KL_inputs = (KL_inputs_by_span or {}).get(span)
+            if KL_inputs is not None:
+                KL_estimate = sequence_KL_estimate(KL_inputs["logp_full"], KL_inputs["logp_comp"])
+                metric_terms["KL_seq"] = KL_terms(KL_inputs["logp_full"], KL_inputs["logp_comp"])
+                metric_terms["KL_step"] = per_step_terms(metric_terms["KL_seq"], KL_inputs["lengths"])
+                if KL_inputs["step_KL"] is not None:
+                    KL_rb_estimate = sequence_KL_rb_estimate(KL_inputs["step_KL"])
+                    metric_terms["KL_seq_rb"] = KL_rb_terms(KL_inputs["step_KL"])
+                    metric_terms["KL_step_rb"] = per_step_terms(metric_terms["KL_seq_rb"], KL_inputs["lengths"])
+            step_estimates = {
+                name: mean_estimate(metric_terms[name])
+                for name in ("H_step", "H_step_rb", "KL_step", "KL_step_rb")
+                if name in metric_terms
+            }
+
+            ids = {
+                "task_id": task.task_id, "kv_caching": kv_caching, "ratio": ratio,
+                "config_label": config_label, **({"span": span} if is_agent else {}),
+            }
+            for name, terms in metric_terms.items():
+                table = convergence_table(terms, grid)
+                if not table.empty:
+                    convergence_frames.append(table.assign(**ids, metric=name)[[*ids, "metric", *CONVERGENCE_COLUMNS]])
+
             row = {
                 "regime": "sampled",
                 # Agent runs only, so a QA per_config.csv keeps exactly the columns it had
@@ -1667,13 +1902,25 @@ def process_task_sampled(
                 "H_seq": estimate.H_hat,
                 "H_seq_se": estimate.se,
                 "varentropy_seq": estimate.varentropy,
+                "H_seq_rb": H_rb_estimate.H_hat,
+                "H_seq_rb_se": H_rb_estimate.se,
+                "H_step": step_estimates["H_step"].value,
+                "H_step_se": step_estimates["H_step"].se,
+                "H_step_rb": step_estimates["H_step_rb"].value,
+                "H_step_rb_se": step_estimates["H_step_rb"].se,
                 "mean_length": estimate.mean_length,
                 "confidence": sequence_confidence(estimate),
                 "greedy_length": int(generated_ids.numel()),
                 "cache_seq_length": estimate.cache_seq_length,
-                "KL_seq": KL_for_span.KL if KL_for_span is not None else float("nan"),
-                "KL_seq_se": KL_for_span.se if KL_for_span is not None else float("nan"),
-                "n_KL_samples": KL_for_span.n_samples if KL_for_span is not None else 0,
+                "KL_seq": KL_field(KL_estimate, "KL"),
+                "KL_seq_se": KL_field(KL_estimate, "se"),
+                "n_KL_samples": KL_estimate.n_samples if KL_estimate is not None else 0,
+                "KL_seq_rb": KL_field(KL_rb_estimate, "KL"),
+                "KL_seq_rb_se": KL_field(KL_rb_estimate, "se"),
+                "KL_step": step_estimates.get("KL_step", nan_step).value,
+                "KL_step_se": step_estimates.get("KL_step", nan_step).se,
+                "KL_step_rb": step_estimates.get("KL_step_rb", nan_step).value,
+                "KL_step_rb_se": step_estimates.get("KL_step_rb", nan_step).se,
                 "gold": gold,
                 "predicted_answer": predicted_answer,
             }
@@ -1686,7 +1933,7 @@ def process_task_sampled(
                     KL_cat_estimate.KL if span == "all" and KL_cat_estimate is not None else float("nan")
                 )
             rows_out.append(row)
-        return rows_out, categories
+        return rows_out, categories, convergence_frames
 
     # One prefill per config, shared by every pass that runs under it (see `PrefilledPrompt`):
     # for `full` that is the sampling and greedy passes, and for each compressed ratio the
@@ -1698,54 +1945,83 @@ def process_task_sampled(
     full_sampled = run_sampled_task(
         model, full_prefilled, None, n_mc_samples, max_new_tokens, eos_token_id, mc_batch_size
     )
-    rows, full_categories = config_row("full", "full", float("nan"), None, full_prefilled, sampled=full_sampled)
+    rows, full_categories, convergence_frames = config_row(
+        "full", "full", float("nan"), None, full_prefilled, sampled=full_sampled
+    )
     category_samples: dict[str, list[str]] = {"full": full_categories} if full_categories is not None else {}
     # The y^(i) the KL estimator uses are full's draws, so the spans are a property of those
     # sequences and are shared by every compressed config scored against them.
     full_span_masks = sampled_span_masks(tokenizer, full_sampled.sequences, full_sampled.lengths) if is_agent else {}
-    del full_prefilled  # its cache is dead once `full`'s passes are done; free it before the sweep
+    if not compute_sequence_KL:
+        # The Rao-Blackwellized KL walks full's cache alongside each ratio's; otherwise it is
+        # dead once `full`'s passes are done, so free it before the sweep.
+        del full_prefilled
 
     for ratio in compression_ratios:
         if ratio == 0.0:  # identical to full attention; skip
             continue
-        press, _ = build_comp_press(
+        press, decode_time_eviction = build_comp_press(
             press_name, ratio, n_sink, prompt_ids.shape[1], decoding_compression_interval, decoding_target_size
         )
         prefilled = prefill_prompt(model, prompt_ids, press)
-        KL_estimate, KL_by_span = None, None
+        KL_inputs_by_span = None
         if compute_sequence_KL:
-            # per_step only when the spans are wanted; otherwise this is the original 1-D path.
-            logp_comp = score_sequences_under_press(
-                model, prefilled, full_sampled.sequences, full_sampled.lengths, press, mc_batch_size,
-                per_step=is_agent,
-            )
-            if is_agent:
-                comp_steps, full_steps, *span_list = align_width(
-                    logp_comp, full_sampled.step_logp, *full_span_masks.values()
+            step_KL = None
+            if supports_KL_rb(press, decode_time_eviction):
+                # One pass gives both: the compressed log-prob of each drawn token (naive KL) and
+                # the per-step KL of the whole distributions (RB KL).
+                comp_steps, step_KL = score_sequences_KL_rb(
+                    model, full_prefilled, prefilled, full_sampled.sequences, full_sampled.lengths, press, score_batch_size
                 )
-                aligned_masks = dict(zip(full_span_masks, span_list))
-                KL_by_span = {
-                    span: sequence_KL_estimate((full_steps * m).sum(dim=1), (comp_steps * m).sum(dim=1))
-                    for span, m in aligned_masks.items()
+            else:
+                warn_KL_rb_unsupported(press_name, decode_time_eviction)
+                comp_steps = score_sequences_under_press(
+                    model, prefilled, full_sampled.sequences, full_sampled.lengths, press, score_batch_size, per_step=True,
+                )
+            # The scoring passes trim to the longest row; line everything up with the sampling pass.
+            named = {"comp": comp_steps, "full": full_sampled.step_logp}
+            if step_KL is not None:
+                named["KL"] = step_KL
+            named.update({f"span:{span}": m for span, m in full_span_masks.items()})
+            aligned = dict(zip(named, align_width(*named.values())))
+            step_KL = aligned.get("KL")
+
+            # The y^(i) are full's draws, so their lengths are full's too.
+            KL_inputs_by_span = {
+                "all": {
+                    "logp_full": -full_sampled.surprisal,
+                    "logp_comp": aligned["comp"].sum(dim=1),
+                    "lengths": full_sampled.lengths.float(),
+                    "step_KL": step_KL,
                 }
-                logp_comp = comp_steps.sum(dim=1)
-            KL_estimate = sequence_KL_estimate(-full_sampled.surprisal, logp_comp)
-            if KL_estimate.KL < 0:
+            }
+            for span in full_span_masks:
+                m = aligned[f"span:{span}"]
+                KL_inputs_by_span[span] = {
+                    "logp_full": (aligned["full"] * m).sum(dim=1),
+                    "logp_comp": (aligned["comp"] * m).sum(dim=1),
+                    "lengths": m.sum(dim=1).float(),
+                    "step_KL": step_KL * m if step_KL is not None else None,
+                }
+            KL_all = sequence_KL_estimate(KL_inputs_by_span["all"]["logp_full"], KL_inputs_by_span["all"]["logp_comp"])
+            if KL_all.KL < 0:
                 logger.warning(
-                    f"task {task.task_id} ratio {ratio}: KL_seq={KL_estimate.KL:.3f} bits < 0 at "
-                    f"N={KL_estimate.n_samples} (se={KL_estimate.se:.3f}). KL is non-negative by "
+                    f"task {task.task_id} ratio {ratio}: KL_seq={KL_all.KL:.3f} bits < 0 at "
+                    f"N={KL_all.n_samples} (se={KL_all.se:.3f}). KL is non-negative by "
                     "definition, so this estimate is variance-dominated -- do not trust its magnitude."
                 )
-        comp_rows, comp_categories = config_row(
+        comp_rows, comp_categories, comp_convergence = config_row(
             "compressed", f"compressed@{ratio}", ratio, press, prefilled,
-            KL_estimate=KL_estimate, KL_by_span=KL_by_span, full_categories=full_categories,
+            KL_inputs_by_span=KL_inputs_by_span, full_categories=full_categories,
         )
         rows.extend(comp_rows)
+        convergence_frames.extend(comp_convergence)
         if comp_categories is not None:
             category_samples[f"compressed@{ratio}"] = comp_categories
         del prefilled  # don't hold this ratio's cache while the next ratio prefills
 
-    return pd.DataFrame.from_records(rows), category_samples
+    convergence = pd.concat(convergence_frames, ignore_index=True) if convergence_frames else pd.DataFrame()
+    return pd.DataFrame.from_records(rows), category_samples, convergence
 
 
 def build_sampled_comparison(per_config: pd.DataFrame) -> pd.DataFrame:
@@ -1789,6 +2065,22 @@ def build_sampled_comparison(per_config: pd.DataFrame) -> pd.DataFrame:
                 "IG_seq_se": (H_seq_se_full**2 + H_seq_se_comp**2) ** 0.5,
                 "KL_seq": c.get("KL_seq", float("nan")),
                 "KL_seq_se": c.get("KL_seq_se", float("nan")),
+                # Absent from records written before the per-step / Rao-Blackwellized estimators existed.
+                "H_step_full": f.get("H_step", float("nan")),
+                "H_step_comp": c.get("H_step", float("nan")),
+                "IG_step": c.get("H_step", float("nan")) - f.get("H_step", float("nan")),
+                "KL_step": c.get("KL_step", float("nan")),
+                "KL_step_se": c.get("KL_step_se", float("nan")),
+                "H_seq_rb_full": f.get("H_seq_rb", float("nan")),
+                "H_seq_rb_comp": c.get("H_seq_rb", float("nan")),
+                "IG_seq_rb": c.get("H_seq_rb", float("nan")) - f.get("H_seq_rb", float("nan")),
+                "KL_seq_rb": c.get("KL_seq_rb", float("nan")),
+                "KL_seq_rb_se": c.get("KL_seq_rb_se", float("nan")),
+                "H_step_rb_full": f.get("H_step_rb", float("nan")),
+                "H_step_rb_comp": c.get("H_step_rb", float("nan")),
+                "IG_step_rb": c.get("H_step_rb", float("nan")) - f.get("H_step_rb", float("nan")),
+                "KL_step_rb": c.get("KL_step_rb", float("nan")),
+                "KL_step_rb_se": c.get("KL_step_rb_se", float("nan")),
                 # NaN (via .get's default) whenever the run had classify_fn=None -- the
                 # "H_cat" column is absent from per_config entirely in that case.
                 "H_cat_full": f.get("H_cat", float("nan")),
@@ -2205,7 +2497,10 @@ def aggregate_sampled(
         # KL_seq/KL_cat are absent from records written before they existed (or when
         # classify_fn was None), and are all-NaN for the `full` config (KL against itself is
         # 0 by construction), which pandas renders as NaN either way.
-        for column in ["primary_score", "H_seq", "confidence", "greedy_length", "KL_seq", "H_cat", "KL_cat"]:
+        for column in [
+            "primary_score", "H_seq", "H_step", "H_seq_rb", "H_step_rb", "confidence", "greedy_length",
+            "KL_seq", "KL_step", "KL_seq_rb", "KL_step_rb", "H_cat", "KL_cat",
+        ]:
             if column not in group:
                 continue
             row[f"{column}_mean"] = group[column].mean()
@@ -2231,6 +2526,42 @@ def write_category_samples(category_samples: dict[str, list[str]], task_id: str,
     ]
     path = out_dir / "categories.csv"
     pd.DataFrame(rows).to_csv(path, mode="a", header=not path.exists(), index=False)
+
+
+def read_convergence(path: Path) -> pd.DataFrame:
+    """The append-only per-task convergence file, de-duplicated like records.csv (last write
+    wins); empty if the run never wrote one."""
+    if not path.exists():
+        return pd.DataFrame()
+    convergence = pd.read_csv(path, dtype={"task_id": str})
+    keys = ["task_id", "config_label", "metric", "N"] + (["span"] if "span" in convergence.columns else [])
+    return convergence.drop_duplicates(subset=keys, keep="last")
+
+
+def write_convergence_outputs(convergence: pd.DataFrame, out_dir: Path) -> None:
+    """
+    `convergence_summary.csv` plus the convergence figures, from per-task traces already
+    restricted to one span. Per (metric, config, N), across tasks: the median standard error
+    se_N, and the median distance |estimate_N - final_estimate| of the N-draw estimate from the
+    task's all-N_max estimate. `n_tasks` says how many tasks reached that N (a per-step span
+    term can drop draws and lose the largest N on some tasks). Medians, not means: both
+    quantities are heavy-tailed across tasks, the KL ones especially.
+    """
+    if convergence.empty:
+        return
+    summary = (
+        convergence.assign(abs_deviation=(convergence["estimate"] - convergence["final_estimate"]).abs())
+        .groupby(["metric", "config_label", "N"], sort=False)
+        .agg(
+            n_tasks=("task_id", "nunique"),
+            estimate_median=("estimate", "median"),
+            se_median=("se", "median"),
+            abs_deviation_median=("abs_deviation", "median"),
+        )
+        .reset_index()
+    )
+    summary.to_csv(out_dir / "convergence_summary.csv", index=False)
+    plot_convergence(summary, out_dir)
 
 
 def write_sampled_outputs(
@@ -2370,6 +2701,8 @@ def main(
     teacher_forcing: bool = True,
     n_mc_samples: int = 200,
     mc_batch_size: Optional[int] = None,
+    mc_score_batch_size: Optional[int] = None,
+    convergence_grid: Optional[str] = None,
     compute_sequence_KL: bool = True,
     category_model: Optional[str] = None,
     category_taxonomy_path: Optional[str] = None,
@@ -2409,6 +2742,18 @@ def main(
     KL_seq_se error bars -- coexist with a long `max_context_length`. Chunking costs GPU
     utilisation, not FLOPs, and does not change any per-sample quantity; it does change the
     RNG stream, so chunked runs are not bit-reproducible against unchunked ones.
+
+    `mc_score_batch_size` does the same for the KL scoring passes, which re-score `full`'s draws
+    under each compressed cache (default: `mc_batch_size`). The Rao-Blackwellized KL pass holds
+    the full-attention and compressed caches side by side, so per row it needs up to ~2x what
+    sampling does -- set this to about half of `mc_batch_size` on long contexts.
+
+    `convergence_grid` (sampled regime) is a JSON list of sample sizes N, e.g. "[2, 4, 8, 16]",
+    for the convergence trace of every estimator: `n_mc_samples` is N_max, the draws actually
+    taken, and each N recomputes the estimate and its standard error from the first N of them
+    (see `entropy_metrics.convergence_table`). Every N needs 2 <= N <= n_mc_samples; default is
+    powers of two from 2 up to n_mc_samples. Per-task traces go to `convergence.csv`, the
+    across-task medians to `convergence_summary.csv` and two figures.
 
     `press_name` picks the eviction policy from `SUPPORTED_PRESSES` (a vetted subset of
     `PRESS_REGISTRY`); the ratio sweep, both regimes and every metric are unchanged by it.
@@ -2451,6 +2796,11 @@ def main(
     )
 
     ratios = eval(compression_ratios) if isinstance(compression_ratios, str) else list(compression_ratios)
+    grid = None
+    if convergence_grid is not None:
+        grid = [int(n) for n in (json.loads(convergence_grid) if isinstance(convergence_grid, str) else convergence_grid)]
+    if not teacher_forcing:
+        check_convergence_grid(grid if grid is not None else default_convergence_grid(n_mc_samples), n_mc_samples)
     mode_suffix = "decode" if decoding_compression_interval is not None else "prefill"
     regime_suffix = "tf" if teacher_forcing else "sampled"
     out_dir = Path(output_dir)
@@ -2507,18 +2857,21 @@ def main(
 
     if not teacher_forcing:
         # ---- sampled regime: entropy H(Y|x) + benchmark accuracy + calibration ----
+        convergence_path = out_dir / "convergence.csv"
         for task in tasks:
             try:
-                df, category_samples = process_task_sampled(
+                df, category_samples, convergence = process_task_sampled(
                     model_, tokenizer, task, ratios, press_name, n_sink, n_mc_samples, max_new_tokens,
                     max_context_length,
                     decoding_compression_interval, decoding_target_size, compute_sequence_KL, mc_batch_size,
-                    classify_fn,
+                    classify_fn, grid, mc_score_batch_size,
                 )
             except ContextTooLong as e:
                 logger.warning(f"task {task.task_id}: {e}, skipping")
                 continue
             df.to_csv(records_path, mode="a", header=not records_path.exists(), index=False)
+            if not convergence.empty:
+                convergence.to_csv(convergence_path, mode="a", header=not convergence_path.exists(), index=False)
             write_category_samples(category_samples, task.task_id, out_dir)
             if classify_fn is not None:
                 if category_taxonomy_path:
@@ -2564,6 +2917,10 @@ def main(
         per_config = per_config.merge(raw_df, on="task_id", how="left")
 
         spans_present = [name for name in SPANS if name in set(per_config.get("span", []))]
+        convergence = read_convergence(convergence_path)
+
+        def span_convergence(span: str) -> pd.DataFrame:
+            return convergence[convergence["span"] == span] if "span" in convergence.columns else convergence
 
         # Correctness for the calibration axis is the dataset's own primary metric (via its
         # benchmark scorer); ece_metric is only the fallback for local/ad-hoc data.
@@ -2593,10 +2950,12 @@ def main(
                 span_rows, span_dir, dataset_key, span_metric, compute_bertscore,
                 n_ece_bins, ece_bin_strategy, compute_sequence_KL,
             )
+            write_convergence_outputs(span_convergence(span), span_dir)
 
         if spans_present:
             per_config = per_config[per_config["span"] == "all"].copy()
         per_config.to_csv(out_dir / "per_config.csv", index=False)
+        write_convergence_outputs(span_convergence("all"), out_dir)
 
         comparison = build_sampled_comparison(per_config)
         comparison.to_csv(out_dir / "comparison.csv", index=False)

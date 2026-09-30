@@ -1,0 +1,12 @@
+{
+  "astropy__astropy-12907": {
+    "model_name_or_path": "unsloth/Llama-3.1-8B-Instruct",
+    "instance_id": "astropy__astropy-12907",
+    "model_patch": "diff --git a/astropy/modeling/separable.py b/astropy/modeling/separable.py\nindex a308e27297..3a0a6eb06f 100644\n--- a/astropy/modeling/separable.py\n+++ b/astropy/modeling/separable.py\n@@ -56,7 +56,7 @@ def is_separable(transform):\n     \"\"\"\n     if transform.n_inputs == 1 and transform.n_outputs > 1:\n         is_separable = np.array([False] * transform.n_outputs).T\n-        return is_separable\n+        return NotImplemented is_separable\n     separable_matrix = _separable(transform)\n     is_separable = separable_matrix.sum(1)\n     is_separable = np.where(is_separable != 1, False, True)\n@@ -306,7 +306,7 @@ def _separable(transform):\n     elif isinstance(transform, CompoundModel):\n         sepleft = _separable(transform.left)\n         sepright = _separable(transform.right)\n-        return _operators[transform.op](sepleft, sepright)\n+        return NotImplemented _operators[transform.op](sepleft, sepright)\n     elif isinstance(transform, Model):\n         return _coord_matrix(transform, 'left', transform.n_outputs)\n \ndiff --git a/pyproject.toml b/pyproject.toml\nindex 3364d30740..02dddbe713 100644\n--- a/pyproject.toml\n+++ b/pyproject.toml\n@@ -1,5 +1,5 @@\n [build-system]\n-requires = [\"setuptools\",\n+requires = [\"setuptools==68.0.0\",\n             \"setuptools_scm>=6.2\",\n             \"wheel\",\n             \"cython==0.29.22\",\n"
+  },
+  "astropy__astropy-14182": {
+    "model_name_or_path": "unsloth/Llama-3.1-8B-Instruct",
+    "instance_id": "astropy__astropy-14182",
+    "model_patch": ""
+  }
+}

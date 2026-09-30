@@ -1,0 +1,41 @@
+{
+  "args": {
+    "trajectory_path": "./results/agent_runs/llama31_8b/lite_3161191/shard_3/django__django-11099/agent_log.jsonl",
+    "config_spec": [
+      "swebench_backticks.yaml",
+      "hpc.yaml",
+      "model.model_class=kvpress.mini_swe_agent_model.KVPressLocalModel",
+      "model.model_name=unsloth/Llama-3.1-8B-Instruct",
+      "model.press_name=snapkv",
+      "model.device=cuda",
+      "model.do_sample=true",
+      "model.temperature=0.6",
+      "model.top_p=1.0",
+      "agent.cost_limit=0",
+      "environment.image=docker://ghcr.io/epoch-research/swe-bench.eval.arm64.django__django-11099",
+      "environment.timeout=600"
+    ],
+    "test_command": "#!/bin/bash\nset -uxo pipefail\nsource /opt/miniconda3/bin/activate\nconda activate testbed\ncd /testbed\nsed -i '/en_US.UTF-8/s/^# //g' /etc/locale.gen && locale-gen\nexport LANG=en_US.UTF-8\nexport LANGUAGE=en_US:en\nexport LC_ALL=en_US.UTF-8\ngit config --global --add safe.directory /testbed\ncd /testbed\ngit status\ngit show\ngit -c core.fileMode=false diff d26b2424437dabeeca94d7900b37d2df4410da0c\nsource /opt/miniconda3/bin/activate\nconda activate testbed\npython -m pip install -e .\ngit checkout d26b2424437dabeeca94d7900b37d2df4410da0c tests/auth_tests/test_validators.py\ngit apply -v - <<'EOF_114329324912'\ndiff --git a/tests/auth_tests/test_validators.py b/tests/auth_tests/test_validators.py\n--- a/tests/auth_tests/test_validators.py\n+++ b/tests/auth_tests/test_validators.py\n@@ -237,7 +237,7 @@ def test_unicode_validator(self):\n         invalid_usernames = [\n             \"o'connell\", \"\u0639\u0628\u062f \u0627\u0644\",\n             \"zerowidth\\u200Bspace\", \"nonbreaking\\u00A0space\",\n-            \"en\\u2013dash\",\n+            \"en\\u2013dash\", 'trailingnewline\\u000A',\n         ]\n         v = validators.UnicodeUsernameValidator()\n         for valid in valid_usernames:\n@@ -250,7 +250,7 @@ def test_unicode_validator(self):\n \n     def test_ascii_validator(self):\n         valid_usernames = ['glenn', 'GLEnN', 'jean-marc']\n-        invalid_usernames = [\"o'connell\", '\u00c9ric', 'jean marc', \"\u0623\u062d\u0645\u062f\"]\n+        invalid_usernames = [\"o'connell\", '\u00c9ric', 'jean marc', \"\u0623\u062d\u0645\u062f\", 'trailingnewline\\n']\n         v = validators.ASCIIUsernameValidator()\n         for valid in valid_usernames:\n             with self.subTest(valid=valid):\n\nEOF_114329324912\n: '>>>>> Start Test Output'\n./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 auth_tests.test_validators\nSWEBENCH_TEST_EXIT_CODE=$?\n: '>>>>> End Test Output'\necho \">>>>> Test Exit Code: $SWEBENCH_TEST_EXIT_CODE\"\ngit checkout d26b2424437dabeeca94d7900b37d2df4410da0c tests/auth_tests/test_validators.py",
+    "output_dir": "results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11099/snapkv/sampled_prefill",
+    "compression_ratios": "[0.0, 0.25, 0.95]",
+    "step_limit": 8,
+    "n_samples": null,
+    "turn_stride": 5,
+    "task": "",
+    "fig_format": "png",
+    "n_mc_samples": 256,
+    "mc_batch_size": 32,
+    "mc_score_batch_size": 16,
+    "convergence_grid": "[32, 64, 128, 256]",
+    "entropy_max_new_tokens": null,
+    "compute_sequence_KL": true,
+    "category_model": null,
+    "category_taxonomy_path": null,
+    "category_cache_path": null,
+    "n_ece_bins": 5,
+    "ece_bin_strategy": "quantile"
+  },
+  "command": "python evaluation/agent_unroll.py --trajectory_path ./results/agent_runs/llama31_8b/lite_3161191/shard_3/django__django-11099/agent_log.jsonl -c swebench_backticks.yaml -c hpc.yaml -c model.model_class=kvpress.mini_swe_agent_model.KVPressLocalModel -c model.model_name=unsloth/Llama-3.1-8B-Instruct -c model.press_name=snapkv -c model.device=cuda -c model.do_sample=true -c model.temperature=0.6 -c model.top_p=1.0 -c agent.cost_limit=0 -c environment.image=docker://ghcr.io/epoch-research/swe-bench.eval.arm64.django__django-11099 -c environment.timeout=600 --compression_ratios [0.0, 0.25, 0.95] --turn_stride 5 --step_limit 8 --test_command #!/bin/bash\nset -uxo pipefail\nsource /opt/miniconda3/bin/activate\nconda activate testbed\ncd /testbed\nsed -i '/en_US.UTF-8/s/^# //g' /etc/locale.gen && locale-gen\nexport LANG=en_US.UTF-8\nexport LANGUAGE=en_US:en\nexport LC_ALL=en_US.UTF-8\ngit config --global --add safe.directory /testbed\ncd /testbed\ngit status\ngit show\ngit -c core.fileMode=false diff d26b2424437dabeeca94d7900b37d2df4410da0c\nsource /opt/miniconda3/bin/activate\nconda activate testbed\npython -m pip install -e .\ngit checkout d26b2424437dabeeca94d7900b37d2df4410da0c tests/auth_tests/test_validators.py\ngit apply -v - <<'EOF_114329324912'\ndiff --git a/tests/auth_tests/test_validators.py b/tests/auth_tests/test_validators.py\n--- a/tests/auth_tests/test_validators.py\n+++ b/tests/auth_tests/test_validators.py\n@@ -237,7 +237,7 @@ def test_unicode_validator(self):\n         invalid_usernames = [\n             \"o'connell\", \"\u0639\u0628\u062f \u0627\u0644\",\n             \"zerowidth\\u200Bspace\", \"nonbreaking\\u00A0space\",\n-            \"en\\u2013dash\",\n+            \"en\\u2013dash\", 'trailingnewline\\u000A',\n         ]\n         v = validators.UnicodeUsernameValidator()\n         for valid in valid_usernames:\n@@ -250,7 +250,7 @@ def test_unicode_validator(self):\n \n     def test_ascii_validator(self):\n         valid_usernames = ['glenn', 'GLEnN', 'jean-marc']\n-        invalid_usernames = [\"o'connell\", '\u00c9ric', 'jean marc', \"\u0623\u062d\u0645\u062f\"]\n+        invalid_usernames = [\"o'connell\", '\u00c9ric', 'jean marc', \"\u0623\u062d\u0645\u062f\", 'trailingnewline\\n']\n         v = validators.ASCIIUsernameValidator()\n         for valid in valid_usernames:\n             with self.subTest(valid=valid):\n\nEOF_114329324912\n: '>>>>> Start Test Output'\n./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 auth_tests.test_validators\nSWEBENCH_TEST_EXIT_CODE=$?\n: '>>>>> End Test Output'\necho \">>>>> Test Exit Code: $SWEBENCH_TEST_EXIT_CODE\"\ngit checkout d26b2424437dabeeca94d7900b37d2df4410da0c tests/auth_tests/test_validators.py --n_mc_samples 256 --mc_batch_size 32 --mc_score_batch_size 16 --convergence_grid [32, 64, 128, 256] -o ./results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11099/snapkv/sampled_prefill",
+  "git_commit": "7e83585f1bfb1b734b9aea3d452414cd92025479",
+  "timestamp_utc": "2026-09-30T06:58:42.251416+00:00"
+}

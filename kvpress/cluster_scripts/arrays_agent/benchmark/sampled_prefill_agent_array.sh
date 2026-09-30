@@ -3,7 +3,7 @@
 #SBATCH -J agent_sampled_prefill
 #SBATCH -p gpu
 #SBATCH --gpus 1
-#SBATCH -t 06:00:00
+#SBATCH -t 08:00:00
 #SBATCH  --output=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/logs/%x_%A_%a.out
 #SBATCH  --error=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/logs/%x_%A_%a.err
 #SBATCH --mail-type=BEGIN,END,FAIL,TIME_LIMIT_80
@@ -20,13 +20,13 @@ PROJ=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp
 # here branches from shard_N there, and point it at that run with RUN_JOB_ID, e.g.
 #   sbatch --array=0-1 --export=RUN_JOB_ID=2798786 sampled_prefill_agent_array.sh
 MODEL=unsloth/Llama-3.1-8B-Instruct
-MODELTAG=llama31_8b
+MODEL_TAG=llama31_8b
 PRESS=snapkv
-RUN_JOB_ID=${RUN_JOB_ID:?"set RUN_JOB_ID to the SLURM_ARRAY_JOB_ID of the benchmark/agent_run.sh run to branch from (its results live under results/agent_runs/$MODELTAG/lite_<RUN_JOB_ID>/)"}
+RUN_JOB_ID=${RUN_JOB_ID:?"set RUN_JOB_ID to the SLURM_ARRAY_JOB_ID of the benchmark/agent_run.sh run to branch from (its results live under results/agent_runs/$MODEL_TAG/lite_<RUN_JOB_ID>/)"}
 # Same dataset benchmark/agent_run.sh recorded against -- its image_name column points at
 # the arm64 build (ghcr.io/epoch-research/swe-bench.eval.arm64.<instance_id>) these nodes
 # need, not the x86_64-only images the upstream Docker Hub naming convention would give.
-DATASET=$PROJ/data/lite_arm64
+DATASET=$PROJ/data/lite_arm64_v5
 DATASET_SPLIT=test
 
 echo "task $SLURM_ARRAY_TASK_ID: model=$MODEL press=$PRESS run=lite_$RUN_JOB_ID shard=$SLURM_ARRAY_TASK_ID"
@@ -51,7 +51,7 @@ cd "$PROJ/Caching/kvpress"
 # fail immediately rather than burning 6 hours on CPU
 python -c "import torch; assert torch.cuda.is_available(), 'NO GPU VISIBLE'; print(torch.__version__, torch.cuda.get_device_name(0))"
 
-SHARD=./results/agent_runs/$MODELTAG/lite_${RUN_JOB_ID}/shard_${SLURM_ARRAY_TASK_ID}
+SHARD=./results/agent_runs/$MODEL_TAG/lite_${RUN_JOB_ID}/shard_${SLURM_ARRAY_TASK_ID}
 [[ -f "$SHARD/agent_log.jsonl" ]] || { echo "no agent_log.jsonl in $SHARD"; exit 1; }
 
 # A shard's agent_log.jsonl concatenates every SWE-bench instance it processed back to
@@ -69,22 +69,20 @@ while IFS=$'\t' read -r instance_id image_name; do
     IMAGE_BY_INSTANCE[$instance_id]="docker://$image_name"
 done < <(python evaluation/swebench_image.py "$DATASET" "$DATASET_SPLIT" "${INSTANCE_IDS[@]}")
 
+# --test_command for the live run, from the same TestSpec swebench's own harness runs (needs
+# `pip install swebench` in this venv, host-side only -- see evaluation/swebench_eval_script.py).
+# Its exit code is only a rough live signal, not SWE-bench's real pass/fail: regrade_unroll.py
+# below reparses each branch's captured output with swebench's actual log-parsing logic to get
+# the authoritative `resolved` column.
+python evaluation/swebench_eval_script.py "$DATASET" "$DATASET_SPLIT" "$SHARD" "${INSTANCE_IDS[@]}"
+
 for INSTANCE_ID in "${INSTANCE_IDS[@]}"; do
     echo "=== instance $INSTANCE_ID ==="
 
-    # TODO: this is a placeholder, not resolved per instance yet -- there is no helper in
-    # this repo (as of this script) that turns FAIL_TO_PASS / test_patch (both present on
-    # $DATASET) into an actual runnable test command. agent_unroll.py runs --test_command in
-    # the replayed /testbed after every branch and its exit code IS the success signal, so
-    # leaving this at some generic command would silently mis-score every branch for every
-    # instance. Set TEST_COMMAND (e.g. per-instance, via a lookup keyed on $INSTANCE_ID)
-    # before relying on the output.
-    #  TEST_COMMAND=${TEST_COMMAND:?"set TEST_COMMAND to instance $INSTANCE_ID's FAIL_TO_PASS test command -- not resolved automatically yet, see TODO above"}
-    TEST_COMMAND=true
-
+    TEST_COMMAND=$(cat "$SHARD/$INSTANCE_ID/eval_script.sh")
     IMAGE=${IMAGE_BY_INSTANCE[$INSTANCE_ID]}
 
-    OUT=./results/entropy_analysis/$MODELTAG/agent/lite_${RUN_JOB_ID}/shard_${SLURM_ARRAY_TASK_ID}/$INSTANCE_ID/$PRESS/sampled_prefill
+    OUT=./results/entropy_analysis/$MODEL_TAG/agent/lite_${RUN_JOB_ID}/shard_${SLURM_ARRAY_TASK_ID}/$INSTANCE_ID/$PRESS/sampled_prefill
     mkdir -p "$OUT"
 
     python evaluation/agent_unroll.py \
@@ -95,14 +93,24 @@ for INSTANCE_ID in "${INSTANCE_IDS[@]}"; do
         -c model.model_name=$MODEL \
         -c model.press_name=$PRESS \
         -c model.device=cuda \
+        -c model.do_sample=true \
+        -c model.temperature=0.6 \
+        -c model.top_p=1.0 \
         -c agent.cost_limit=0 \
         -c environment.image=$IMAGE \
-        --compression_ratios "[0.0, 0.25, 0.85]" \
+        -c environment.timeout=600 \
+        --compression_ratios "[0.0, 0.25, 0.95]" \
+        --turn_stride 5 \
         --step_limit 8 \
-        --n_samples 10 \
         --test_command "$TEST_COMMAND" \
-        --n_mc_samples 25 \
-        --mc_batch_size 8 \
+        --n_mc_samples 256 \
+        --mc_batch_size 32 \
+        --mc_score_batch_size 16 \
+        --convergence_grid "[32, 64, 128, 256]" \
         -o "$OUT" \
         2>&1 | tee "$OUT/my_log.log"
+
+    # Authoritative regrade: reparses each branch's saved test_output with swebench's real
+    # log-parsing logic instead of trusting the live eval_script's raw exit code above.
+    python evaluation/regrade_unroll.py "$OUT" "$DATASET" "$DATASET_SPLIT" "$INSTANCE_ID"
 done

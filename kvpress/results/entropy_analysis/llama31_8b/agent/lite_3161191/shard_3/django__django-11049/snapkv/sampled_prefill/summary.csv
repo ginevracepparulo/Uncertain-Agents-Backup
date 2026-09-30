@@ -1,0 +1,4 @@
+config_label,ratio,n_branches,success_rate,mean_n_steps,action_exact_match_mean,action_f1_mean,reproduces_gold_rate,mean_replay_mismatches,gold_success
+full,0.0,3,1.0,8.0,0.3333333333333333,0.5555555555555555,0.0,0.0,True
+compressed@0.25,0.25,3,1.0,8.0,0.3333333333333333,0.3333333333333333,0.0,0.0,True
+compressed@0.95,0.95,3,1.0,7.333333333333333,0.3333333333333333,0.3333333333333333,0.0,0.0,True

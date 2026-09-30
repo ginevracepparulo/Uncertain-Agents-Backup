@@ -118,6 +118,9 @@ def build_data(out_dir: Path) -> dict:
             "gold_success": gold["gold_success"], "gold_exit": "", "trajectory_path": str(trajectory_path),
         },
         "ratios": sorted({r["ratio"] for r in rows}),
+        # System (format instructions) + task message; `turns_from_messages` skips both, and every
+        # branch shares the recording's, so they are stored once.
+        "prompt": [{"role": m["role"], "content": m["content"]} for m in branches[0]["messages"][:2]],
         "rows": rows,
         "gold": gold_trajectory(trajectory_path, branches),
         "trajectories": trajectories,
@@ -177,6 +180,8 @@ details.more{margin-top:6px}summary{cursor:pointer;color:var(--muted);font-size:
 .prefix{border:1px dashed var(--line);border-radius:6px;padding:8px 14px;margin-bottom:10px;color:var(--muted);font-size:13px}
 .prefix summary{color:var(--muted);font-size:13px}
 .prefix .turn{margin-top:10px;opacity:.85}
+.prompt-msg{margin-top:10px}.prompt-msg .role{font:11px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:3px}
+.prompt-msg pre{max-height:360px;overflow:auto;color:var(--ink)}
 .gold-cmp{margin-top:8px;font-size:12px;color:var(--muted)}.gold-cmp pre{margin-top:3px;border-left:3px solid var(--grey)}
 .exit{font:12px var(--mono);color:var(--muted);padding:6px 2px}
 .ret{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:12px 14px;margin-bottom:10px}
@@ -271,7 +276,7 @@ function select(key){
   if (key.startsWith('gold|')){
     const t = +key.split('|')[1];
     head.innerHTML = `<h2>Recorded run (full attention)</h2><span class="stat">turns <b>${goldTurns.length}</b></span><span class="stat">exit <b>${esc(D.gold.exit_status || '—')}</b></span><span class="stat">test <b>${D.run.gold_success ? 'passed' : 'failed'}</b> after the whole run</span>`;
-    out.innerHTML = goldTurns.map((turn, i) => turnHTML(turn, i, {branch: i === t})).join('') + exitHTML(D.gold.exit_status);
+    out.innerHTML = promptHTML() + goldTurns.map((turn, i) => turnHTML(turn, i, {branch: i === t})).join('') + exitHTML(D.gold.exit_status);
     return;
   }
   const row = rowByKey[key], tr = D.trajectories[key];
@@ -279,9 +284,9 @@ function select(key){
     + `<span class="stat">test <b>${row.success ? 'passed' : 'failed'}</b></span><span class="stat">exit <b>${esc(row.exit_status)}</b></span>`
     + `<span class="stat">steps <b>${row.n_steps}</b></span><span class="stat">action F1 vs gold <b>${row.action_f1.toFixed(2)}</b></span>`;
   const prefix = tr.turns.slice(0, tr.prefix_turns), rest = tr.turns.slice(tr.prefix_turns);
-  let h = prefix.length
-    ? `<details class="prefix"><summary>replayed prefix · ${prefix.length} turn${prefix.length>1?'s':''} of the recorded run, re-executed in a fresh workdir</summary>${prefix.map((turn,i)=>turnHTML(turn,i,{})).join('')}</details>`
-    : `<div class="prefix">branching at the first turn — nothing to replay</div>`;
+  let h = promptHTML() + (prefix.length
+    ?`<details class="prefix"><summary>replayed prefix · ${prefix.length} turn${prefix.length>1?'s':''} of the recorded run, re-executed in a fresh workdir</summary>${prefix.map((turn,i)=>turnHTML(turn,i,{})).join('')}</details>`
+    : `<div class="prefix">branching at the first turn — nothing to replay</div>`);
   h += rest.map((turn, j) => turnHTML(turn, tr.prefix_turns + j, {branch: j === 0, gold: j === 0 ? row.gold_action : undefined})
       + (j === 0 ? retentionHTML(tr.retention, row) : '')).join('');
   out.innerHTML = h + exitHTML(tr.exit_status);
@@ -300,6 +305,13 @@ function retentionHTML(ret, row){
     <p class="note">The press kept <b>${ret.n_kept_per_head}</b> of <b>${ret.prompt_length}</b> keys in each of ${ret.n_layers} layers × ${ret.n_kv_heads} KV heads. Bars: share of a message's tokens kept, averaged over heads and layers. Below, the prompt itself — the darker the amber, the more heads evicted that token.</p>
     ${segs}
     <details class="more"><summary>prompt tokens, shaded by eviction</summary><div class="toks">${toks}</div></details></section>`;
+}
+function promptHTML(){
+  if (!D.prompt || !D.prompt.length) return '';
+  const label = {system: 'system · format instructions', user: 'user · task'};
+  return `<details class="prefix"><summary>prompt · ${D.prompt.map(m => esc(m.role)).join(' + ')} messages (identical for every trajectory, part of the compressed context)</summary>`
+    + D.prompt.map(m => `<div class="prompt-msg"><div class="role">${esc(label[m.role] || m.role)}</div><pre>${esc(m.content)}</pre></div>`).join('')
+    + `</details>`;
 }
 function exitHTML(s){ return `<div class="exit">exit · <b>${esc(s || 'still running')}</b></div>`; }
 

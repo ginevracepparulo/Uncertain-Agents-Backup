@@ -45,6 +45,10 @@ class SampledOutput:
     # log p of the token actually emitted, already zeroed past each row's own length so
     # `step_logp.sum(1) == -surprisal`. Kept so a subset of positions can be re-summed
     # (see `sequence_entropy_estimate`'s `mask`); None when a caller did not record it.
+    step_entropy: Optional[torch.Tensor] = None  # (n_samples, T_max) nats, float64: entropy
+    # H(p(.|x, y_<t)) of the whole next-token distribution at each position, zeroed past each
+    # row's length like `step_logp`. The Rao-Blackwellized counterpart of -step_logp (see
+    # `sequence_entropy_rb_estimate`); None when a caller did not record it.
 
 
 @dataclass
@@ -80,6 +84,24 @@ def KL_bits(log_probs: torch.Tensor, log_q: torch.Tensor) -> torch.Tensor:
     return (p * (log_probs - log_q)).sum(dim=-1) / LOG2
 
 
+def entropy_nats(log_probs: torch.Tensor) -> torch.Tensor:
+    """Shannon entropy per row, in nats, of (rows, vocab) natural-log probabilities, in float64.
+    0 * log 0 := 0, so a row with -inf entries (masked tokens) stays finite. Pass log-probs
+    already computed in float64: the cast here cannot recover precision lost upstream."""
+    log_p = log_probs.double()
+    p = log_p.exp()
+    return -torch.where(p > 0, p * log_p, torch.zeros_like(p)).sum(dim=-1)
+
+
+def KL_nats(log_p: torch.Tensor, log_q: torch.Tensor) -> torch.Tensor:
+    """KL(p || q) per row, in nats, in float64. Vocabulary entries with p = 0 contribute 0;
+    q = 0 where p > 0 gives inf, as it should. Pass log-probs already computed in float64:
+    float32 log_softmax error (~1e-7) can make the KL of near-identical rows negative."""
+    log_p, log_q = log_p.double(), log_q.double()
+    p = log_p.exp()
+    return torch.where(p > 0, p * (log_p - log_q), torch.zeros_like(p)).sum(dim=-1)
+
+
 def cross_entropy_bits(log_probs: torch.Tensor, token_ids: torch.Tensor) -> torch.Tensor:
     """-log p(token) per position, in bits."""
     return -log_probs.gather(1, token_ids.unsqueeze(1)).squeeze(1) / LOG2
@@ -102,6 +124,65 @@ def compute_sequence_metrics(full: TeacherForcedOutput, compressed: TeacherForce
     )
 
 
+@dataclass
+class MeanEstimate:
+    """Sample mean of per-draw terms, with its standard error, in bits."""
+
+    value: float
+    se: float
+    n_samples: int
+
+
+def mean_estimate(terms: torch.Tensor) -> MeanEstimate:
+    n = terms.shape[0]
+    se = (terms.var(unbiased=True).item() / n) ** 0.5 if n > 1 else float("nan")
+    return MeanEstimate(value=terms.mean().item() if n else float("nan"), se=se, n_samples=n)
+
+
+def surprisal_terms(
+    sample_output: SampledOutput, mask: Optional[torch.Tensor] = None
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    Per-draw sequence surprisal -log2 p(y^(i)|x) in bits and the number of tokens it spans,
+    both (n_samples,). With `mask`, each draw's surprisal is re-summed over its selected
+    positions only and the length counts those positions (see `sequence_entropy_estimate`).
+    """
+    if mask is None:
+        return sample_output.surprisal / LOG2, sample_output.lengths.float()
+    assert sample_output.step_logp is not None, "masked entropy needs SampledOutput.step_logp"
+    return -(sample_output.step_logp * mask).sum(dim=1) / LOG2, mask.sum(dim=1).float()
+
+
+def entropy_rb_terms(
+    sample_output: SampledOutput, mask: Optional[torch.Tensor] = None
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    Per-draw Rao-Blackwellized entropy term sum_t H(p(.|x, y_<t)) in bits and the number of
+    tokens it spans, both (n_samples,) -- the counterpart of `surprisal_terms`, which sums
+    -log p(y_t|x, y_<t) of the one token that was drawn instead of the entropy of the whole
+    next-token distribution. `mask` restricts the sum to a subset of positions, as there.
+    """
+    assert sample_output.step_entropy is not None, "RB entropy needs SampledOutput.step_entropy"
+    if mask is None:
+        return sample_output.step_entropy.sum(dim=1) / LOG2, sample_output.lengths.float()
+    return (sample_output.step_entropy * mask).sum(dim=1) / LOG2, mask.sum(dim=1).float()
+
+
+def per_step_terms(sequence_terms: torch.Tensor, lengths: torch.Tensor) -> torch.Tensor:
+    """
+    Per-draw bits/token: each draw's sequence-level term divided by its own length.
+
+        H_step term_i  = -log2 p(y^(i)|x) / L_i
+        KL_step term_i = [log2 p_full(y^(i)|x) - log2 p_comp(y^(i)|x)] / L_i
+
+    The per-step estimate is the mean of these (a mean of per-draw ratios, not
+    H_seq / mean_length). Draws with no tokens in scope -- possible under a span mask --
+    have no per-step value and are dropped, so the result can be shorter than the input.
+    """
+    keep = lengths > 0
+    return sequence_terms[keep] / lengths[keep]
+
+
 def sequence_entropy_estimate(
     sample_output: SampledOutput, mask: Optional[torch.Tensor] = None
 ) -> SequenceEntropyEstimate:
@@ -120,19 +201,42 @@ def sequence_entropy_estimate(
     that pairs with the teacher-forced per-span numbers, which are also conditioned on the
     real prefix.
     """
-    if mask is None:
-        surprisal_bits = sample_output.surprisal / LOG2
-        lengths = sample_output.lengths.float()
-    else:
-        assert sample_output.step_logp is not None, "masked entropy needs SampledOutput.step_logp"
-        surprisal_bits = -(sample_output.step_logp * mask).sum(dim=1) / LOG2
-        lengths = mask.sum(dim=1).float()
+    surprisal_bits, lengths = surprisal_terms(sample_output, mask)
     n = surprisal_bits.shape[0]
     varentropy = surprisal_bits.var(unbiased=True).item()
     return SequenceEntropyEstimate(
         H_hat=surprisal_bits.mean().item(),
         se=(varentropy / n) ** 0.5,
         varentropy=varentropy,
+        n_samples=n,
+        mean_length=lengths.mean().item(),
+        cache_seq_length=sample_output.cache_seq_length,
+    )
+
+
+def sequence_entropy_rb_estimate(
+    sample_output: SampledOutput, mask: Optional[torch.Tensor] = None
+) -> SequenceEntropyEstimate:
+    """
+    Rao-Blackwellized Monte Carlo estimate of sequence-level entropy, in bits:
+
+        H(Y|x)    = E_{y ~ p} [ sum_t H(p(.|x, y_<t)) ]            (chain rule of entropy)
+        H_rb_hat  = (1/N) sum_i sum_t H(p(.|x, y^(i)_<t)),  y^(i) ~ p(.|x)
+
+    Same estimand as `sequence_entropy_estimate`, lower variance: that one scores only the token
+    each step happened to draw, -log p(y_t|.), whose expectation over the draw is exactly this
+    step's entropy -- so conditioning on the prefix and taking that expectation in closed form
+    removes the per-step sampling noise without changing the mean. The draws themselves (the
+    prefixes) are still random, so the estimate keeps a standard error. `mask` and `mean_length`
+    behave as in `sequence_entropy_estimate`. `varentropy` is NaN: it is Var(-log p(Y|x)), a
+    property of the naive per-draw terms, not of these.
+    """
+    terms, lengths = entropy_rb_terms(sample_output, mask)
+    n = terms.shape[0]
+    return SequenceEntropyEstimate(
+        H_hat=terms.mean().item(),
+        se=(terms.var(unbiased=True).item() / n) ** 0.5,
+        varentropy=float("nan"),
         n_samples=n,
         mean_length=lengths.mean().item(),
         cache_seq_length=sample_output.cache_seq_length,
@@ -157,13 +261,119 @@ def sequence_KL_estimate(logp_full: torch.Tensor, logp_compressed: torch.Tensor)
     over positions so per-token heavy tails compound across the sequence. KL >= 0 by definition,
     so a negative estimate means the sample size is too small for the spread.
     """
-    diff_bits = (logp_full - logp_compressed) / LOG2
+    diff_bits = KL_terms(logp_full, logp_compressed)
     n = diff_bits.shape[0]
     return SequenceKLEstimate(
         KL=diff_bits.mean().item(),
         se=(diff_bits.var(unbiased=True).item() / n) ** 0.5,
         n_samples=n,
     )
+
+
+def KL_terms(logp_full: torch.Tensor, logp_compressed: torch.Tensor) -> torch.Tensor:
+    """Per-draw log-ratio log2 p_full(y^(i)|x) - log2 p_comp(y^(i)|x) in bits, (n_samples,),
+    whose mean is `sequence_KL_estimate`. Same argument contract as that function."""
+    return (logp_full - logp_compressed) / LOG2
+
+
+def KL_rb_terms(step_KL: torch.Tensor, mask: Optional[torch.Tensor] = None) -> torch.Tensor:
+    """Per-draw sum_t KL(p_full(.|x, y_<t) || p_comp(.|x, y_<t)) in bits, (n_samples,), from the
+    (n_samples, T) per-step KLs in nats (zero past each row's length), optionally restricted to
+    `mask`'s positions. The mean is `sequence_KL_rb_estimate`."""
+    return (step_KL if mask is None else step_KL * mask).sum(dim=1) / LOG2
+
+
+def sequence_KL_rb_estimate(step_KL: torch.Tensor, mask: Optional[torch.Tensor] = None) -> SequenceKLEstimate:
+    """
+    Rao-Blackwellized Monte Carlo estimate of the sequence-level KL divergence, in bits:
+
+        KL(p_f || p_c) = E_{y ~ p_f} [ sum_t KL(p_f(.|x, y_<t) || p_c(.|x, y_<t)) ]   (chain rule of KL)
+        KL_rb_hat      = (1/N) sum_i sum_t KL(p_f(.|x, y^(i)_<t) || p_c(.|x, y^(i)_<t)),  y^(i) ~ p_f
+
+    `step_KL` is (n_samples, T) in nats: at every position of `full`'s draws, the KL between the
+    two models' *whole* next-token distributions, both conditioned on the same prefix -- see
+    `entropy_analysis.score_sequences_KL_rb`. Same estimand as `sequence_KL_estimate`, which keeps
+    only the log-ratio of the one sampled token per step; the expectation of that log-ratio over
+    the draw is exactly this step's KL, so this integrates the per-step sampling noise out. Every
+    term is >= 0, so unlike the naive estimate this one cannot come out negative.
+    """
+    terms = KL_rb_terms(step_KL, mask)
+    n = terms.shape[0]
+    return SequenceKLEstimate(
+        KL=terms.mean().item(),
+        se=(terms.var(unbiased=True).item() / n) ** 0.5,
+        n_samples=n,
+    )
+
+
+CONVERGENCE_COLUMNS = ["N", "N_max", "estimate", "se", "final_estimate"]
+
+
+def default_convergence_grid(n_max: int) -> list[int]:
+    """Powers of two from 2 up to n_max, plus n_max itself so the trace ends at the full set.
+    Starts at 2: the standard error needs at least two terms."""
+    grid, n = [], 2
+    while n <= n_max:
+        grid.append(n)
+        n *= 2
+    if n_max >= 2 and grid[-1] != n_max:
+        grid.append(n_max)
+    return grid
+
+
+def check_convergence_grid(grid: list[int], n_max: int) -> None:
+    """Every grid value needs 2 <= N <= N_max: the first N draws must exist, and the standard
+    error of their mean needs at least two of them."""
+    bad = [n for n in grid if n < 2 or n > n_max]
+    if bad:
+        raise ValueError(
+            f"convergence grid values {bad} are out of range for N_max={n_max} draws; every N must "
+            f"satisfy 2 <= N <= N_max (N=1 has no standard error)"
+        )
+
+
+def convergence_table(terms: torch.Tensor, grid: list[int]) -> pd.DataFrame:
+    """
+    Convergence trace of a sample-mean Monte Carlo estimator over the first N of its draws.
+
+    `terms` are the N_max per-draw values (surprisal, log-ratio, their per-token or
+    Rao-Blackwellized versions) -- the only expensive quantity, computed once. No new draws are
+    taken: for each N in `grid` the estimate and its standard error are recomputed from the
+    first N terms alone,
+
+        estimate_N = (1/N) sum_{i<=N} term_i,     se_N = s_N / sqrt(N),
+
+    with s_N the sample standard deviation (ddof=1) of those N terms -- the same estimate and
+    error bar the run reports, evaluated at smaller sample sizes. `final_estimate` is the
+    estimate over all N_max terms, the value the trace should settle on. Converging means the
+    estimate stabilises and se_N falls like 1/sqrt(N) (slope -1/2 on log-log axes).
+
+    The points are nested -- each N reuses every draw of the smaller ones -- so neighbouring
+    points are strongly correlated and their error bars are not independent evidence.
+
+    Non-finite terms are dropped first, so N_max is the number of usable draws; grid values
+    above that are skipped (only possible when the drop, or a span that some draws never reach
+    in a per-step term, shrank N_max below what `check_convergence_grid` validated against).
+    """
+    x = terms.detach().double().cpu().numpy()
+    x = x[np.isfinite(x)]
+    n_max = x.size
+    final = float(x.mean()) if n_max else float("nan")
+    rows = []
+    for n in grid:
+        if n < 2 or n > n_max:
+            continue
+        head = x[:n]
+        rows.append(
+            {
+                "N": n,
+                "N_max": n_max,
+                "estimate": float(head.mean()),
+                "se": float(head.std(ddof=1) / np.sqrt(n)),
+                "final_estimate": final,
+            }
+        )
+    return pd.DataFrame(rows, columns=CONVERGENCE_COLUMNS)
 
 
 def sequence_confidence(estimate: SequenceEntropyEstimate) -> float:

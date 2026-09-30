@@ -1,0 +1,10 @@
+turn,ratio,prompt_length,cache_after_turn,action_f1_vs_gold,branch_turn_rejected,n_steps,exit_status,success
+0,0.0,1528,1622,0.6666666666666666,False,8,LimitsExceeded,True
+0,0.25,1528,1225,0.0,False,8,LimitsExceeded,True
+0,0.95,1528,250,0.0,True,8,LimitsExceeded,True
+5,0.0,4204,4307,0.0,False,8,LimitsExceeded,True
+5,0.25,4204,3218,0.0,False,8,LimitsExceeded,True
+5,0.95,4204,335,0.0,False,6,Submitted,True
+10,0.0,4615,4665,1.0,False,8,LimitsExceeded,True
+10,0.25,4615,3508,1.0,False,8,Submitted,True
+10,0.95,4615,286,1.0,False,8,LimitsExceeded,True

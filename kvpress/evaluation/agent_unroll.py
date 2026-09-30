@@ -87,9 +87,12 @@ from benchmarks.agent.calculate_metrics import score_turn  # noqa: E402
 from entropy_analysis import (  # noqa: E402
     Task,
     process_task_sampled,
+    read_convergence,
     write_category_samples,
+    write_convergence_outputs,
     write_sampled_outputs,
 )
+from entropy_metrics import check_convergence_grid, default_convergence_grid  # noqa: E402
 from entropy_plots import set_format  # noqa: E402
 from action_classifier import load_cache, make_classifier, save_cache  # noqa: E402
 from action_taxonomy import Taxonomy  # noqa: E402
@@ -301,7 +304,9 @@ def entropy_records(
     task: Task, ratios: list[float], model, n_mc_samples: int, max_new_tokens: int,
     compute_sequence_KL: bool, mc_batch_size: Optional[int],
     classify_fn: Optional[Callable[[list[str]], list[str]]] = None,
-) -> tuple[pd.DataFrame, dict[str, list[str]]]:
+    convergence_grid: Optional[list[int]] = None,
+    mc_score_batch_size: Optional[int] = None,
+) -> tuple[pd.DataFrame, dict[str, list[str]], pd.DataFrame]:
     """The sampled-regime metrics of `entropy_analysis` (H_seq, confidence, KL_seq, per span,
     plus H_cat/KL_cat when `classify_fn` is set) for one branch turn's prompt, under full
     attention and every ratio -- the very function the dataset runs call, pointed at the model
@@ -315,7 +320,7 @@ def entropy_records(
     return process_task_sampled(
         model.model, model.tokenizer, task, ratios, cfg.press_name, cfg.n_sink, n_mc_samples, max_new_tokens,
         None, cfg.decoding_compression_interval, cfg.decoding_target_size, compute_sequence_KL, mc_batch_size,
-        classify_fn,
+        classify_fn, convergence_grid, mc_score_batch_size,
     )
 
 
@@ -348,13 +353,18 @@ def write_entropy_outputs(
     n_tasks = frame["task_id"].nunique()
     if n_tasks < 4 * n_ece_bins:
         logger.warning(f"ECE from {n_tasks} branch turns across {n_ece_bins} bins -- illustrative only")
+    convergence = read_convergence(out_dir / "convergence.csv")
     for span in SPANS:
         span_rows = frame[frame["span"] == span]
         if span_rows.empty:
             continue
         (out_dir / span).mkdir(exist_ok=True)
         write_sampled_outputs(span_rows, out_dir / span, "agent", "success", False, n_ece_bins, ece_bin_strategy, compute_sequence_KL)
+        if not convergence.empty:
+            write_convergence_outputs(convergence[convergence["span"] == span], out_dir / span)
     write_sampled_outputs(frame[frame["span"] == "all"], out_dir, "agent", "success", False, n_ece_bins, ece_bin_strategy, compute_sequence_KL)
+    if not convergence.empty:
+        write_convergence_outputs(convergence[convergence["span"] == "all"], out_dir)
 
 
 app = typer.Typer(add_completion=False)
@@ -373,7 +383,9 @@ def main(
     task: str = typer.Option("", "-t", "--task", help="Task text for template variables (only needed if a template reads it)"),
     fig_format: str = typer.Option("png", "--fig_format", "--fig-format"),
     n_mc_samples: int = typer.Option(0, "--n_mc_samples", "--n-mc-samples", help="MC draws per config for the sampled entropy metrics at each branch turn; 0 skips them"),
-    mc_batch_size: Optional[int] = typer.Option(None, "--mc_batch_size", "--mc-batch-size"),
+    mc_batch_size: Optional[int] = typer.Option(None, "--mc_batch_size", "--mc-batch-size", help="Rows per forward pass when sampling the MC draws; None = all at once"),
+    mc_score_batch_size: Optional[int] = typer.Option(None, "--mc_score_batch_size", "--mc-score-batch-size", help="Rows per pass when re-scoring full's draws for KL (default: --mc_batch_size). The Rao-Blackwellized KL pass holds two caches per row, so ~half of --mc_batch_size fits"),
+    convergence_grid: Optional[str] = typer.Option(None, "--convergence_grid", "--convergence-grid", help="JSON list of sample sizes N for the convergence trace of every estimator: each N recomputes the estimate and its standard error from the first N of the --n_mc_samples draws (needs 2 <= N <= n_mc_samples). Default: powers of two from 2 up to n_mc_samples"),
     entropy_max_new_tokens: Optional[int] = typer.Option(None, "--entropy_max_new_tokens", "--entropy-max-new-tokens", help="Draw length cap (default: the model's max_new_tokens)"),
     compute_sequence_KL: bool = typer.Option(True, "--compute_sequence_KL/--no_compute_sequence_KL", "--compute-sequence-KL/--no-compute-sequence-KL"),
     category_model: Optional[str] = typer.Option(None, "--category_model", "--category-model", help="litellm model string; classifies each MC draw's tool call into an action category (needs --n_mc_samples > 0). Unset skips categorization entirely"),
@@ -386,6 +398,7 @@ def main(
     assert fig_format in FIG_FORMATS, f"fig_format must be one of {FIG_FORMATS}"
     set_format(fig_format)
     ratios = [float(r) for r in json.loads(compression_ratios)]
+    grid = [int(n) for n in json.loads(convergence_grid)] if convergence_grid is not None else None
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     output_dir.mkdir(parents=True, exist_ok=True)
     logging.getLogger().addHandler(logging.FileHandler(output_dir / "run.log"))
@@ -418,6 +431,7 @@ def main(
         # `full`'s entropy rows are calibrated against the ratio-0.0 rollout and every comparison
         # row pairs against them, so the sweep must include the control.
         assert 0.0 in ratios, "--n_mc_samples needs ratio 0.0 in --compression_ratios (the full-attention rollout)"
+        check_convergence_grid(grid if grid is not None else default_convergence_grid(n_mc_samples), n_mc_samples)
         tasks = load_agent_tasks(Task, trajectory_path, n_samples)[::turn_stride]
         assert [t.task_id for t in tasks] == [b["task_id"] for b in branches]
         entropy_dir.mkdir(exist_ok=True)
@@ -449,12 +463,15 @@ def main(
             )
             pd.DataFrame([row]).to_csv(unroll_path, mode="a", header=not unroll_path.exists(), index=False)
         if n_mc_samples > 0 and branch["task_id"] not in entropy_done:
-            records, category_samples = entropy_records(
+            records, category_samples, convergence = entropy_records(
                 tasks[i], ratios, model, n_mc_samples, entropy_max_new_tokens or model.config.max_new_tokens,
-                compute_sequence_KL, mc_batch_size, classify_fn,
+                compute_sequence_KL, mc_batch_size, classify_fn, grid, mc_score_batch_size,
             )
             records_path = entropy_dir / "records.csv"
             records.to_csv(records_path, mode="a", header=not records_path.exists(), index=False)
+            if not convergence.empty:
+                convergence_path = entropy_dir / "convergence.csv"
+                convergence.to_csv(convergence_path, mode="a", header=not convergence_path.exists(), index=False)
             write_category_samples(category_samples, branch["task_id"], entropy_dir)
             if classify_fn is not None:
                 if category_taxonomy_path:

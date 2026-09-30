@@ -1,0 +1,559 @@
+task 1 -> instances [3:6] on n121
+memory.used [MiB]
+3 MiB
+minisweagent: INFO: Results will be saved to                                    
+results/agent_runs/SWE-Llama-7b/lite_3160045/shard_1                            
+Logging to 'results/agent_runs/SWE-Llama-7b/lite_3160045/shard_1/minisweagent.log'
+minisweagent: INFO: Loading dataset                                             
+/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/data/lite_arm64,     
+split test...                                                                   
+minisweagent: INFO: Instance slice: 252 -> 3 instances                          
+minisweagent: INFO: Running on 3 instances...                                   
+minisweagent: INFO: Building agent config from specs:                           
+['swebench_backticks.yaml', 'hpc.yaml',                                         
+'model.model_class=kvpress.mini_swe_agent_model.KVPressLocalModel',             
+'model.model_name=princeton-nlp--SWE-Llama-7b', 'model.press_name=snapkv',      
+'model.compression_ratio=0.0', 'model.device=cuda',                             
+'model.log_path=./results/agent_runs/SWE-Llama-7b/lite_3160045/shard_1/agent_log
+.jsonl', 'agent.step_limit=60', 'agent.cost_limit=0']                           
+minisweagent: ERROR: Error in future for instance astropy__astropy-14995: Cannot
+have -- or .. in repo_id: 'princeton-nlp--SWE-Llama-7b'.                        
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 419, in cached_files    
+    hf_hub_download(                                                            
+    ~~~~~~~~~~~~~~~^                                                            
+        path_or_repo_id,                                                        
+        ^^^^^^^^^^^^^^^^                                                        
+    ...<9 lines>...                                                             
+        local_files_only=local_files_only,                                      
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^                                      
+    )                                                                           
+    ^                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/huggingface_hub/utils/_validators.py", line 84, in       
+_inner_fn                                                                       
+    validate_repo_id(arg_value)                                                 
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^                                                 
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/huggingface_hub/utils/_validators.py", line 145, in      
+validate_repo_id                                                                
+    raise HFValidationError(f"Cannot have -- or .. in repo_id: '{repo_id}'.")   
+huggingface_hub.errors.HFValidationError: Cannot have -- or .. in repo_id:      
+'princeton-nlp--SWE-Llama-7b'.                                                  
+                                                                                
+The above exception was the direct cause of the following exception:            
+                                                                                
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/models/auto/tokenization_auto.py", line 624,
+in from_pretrained                                                              
+    config = AutoConfig.from_pretrained(                                        
+        pretrained_model_name_or_path, trust_remote_code=trust_remote_code,     
+**kwargs                                                                        
+    )                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/models/auto/configuration_auto.py", line    
+1403, in from_pretrained                                                        
+    config_dict, unused_kwargs =                                                
+PreTrainedConfig.get_config_dict(pretrained_model_name_or_path, **kwargs)       
+                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^^^^                                                      
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 572, in       
+get_config_dict                                                                 
+    config_dict, kwargs = cls._get_config_dict(pretrained_model_name_or_path,   
+**kwargs)                                                                       
+                          ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^                                                                         
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 627, in       
+_get_config_dict                                                                
+    resolved_config_file = cached_file(                                         
+        pretrained_model_name_or_path,                                          
+    ...<9 lines>...                                                             
+        _commit_hash=commit_hash,                                               
+    )                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 276, in cached_file     
+    file = cached_files(path_or_repo_id=path_or_repo_id, filenames=, **kwargs)  
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 468, in cached_files    
+    raise OSError(f"{e}") from e                                                
+OSError: Cannot have -- or .. in repo_id: 'princeton-nlp--SWE-Llama-7b'.        
+                                                                                
+During handling of the above exception, another exception occurred:             
+                                                                                
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 419, in cached_files    
+    hf_hub_download(                                                            
+    ~~~~~~~~~~~~~~~^                                                            
+        path_or_repo_id,                                                        
+        ^^^^^^^^^^^^^^^^                                                        
+    ...<9 lines>...                                                             
+        local_files_only=local_files_only,                                      
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^                                      
+    )                                                                           
+    ^                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/huggingface_hub/utils/_validators.py", line 84, in       
+_inner_fn                                                                       
+    validate_repo_id(arg_value)                                                 
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^                                                 
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/huggingface_hub/utils/_validators.py", line 145, in      
+validate_repo_id                                                                
+    raise HFValidationError(f"Cannot have -- or .. in repo_id: '{repo_id}'.")   
+huggingface_hub.errors.HFValidationError: Cannot have -- or .. in repo_id:      
+'princeton-nlp--SWE-Llama-7b'.                                                  
+                                                                                
+The above exception was the direct cause of the following exception:            
+                                                                                
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/mini-swe-age
+nt/src/minisweagent/run/benchmarks/swebench.py", line 248, in process_futures   
+    future.result()                                                             
+    ~~~~~~~~~~~~~^^                                                             
+  File                                                                          
+"/software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14.3.0
+/lib/python3.13/concurrent/futures/_base.py", line 449, in result               
+    return self.__get_result()                                                  
+           ~~~~~~~~~~~~~~~~~^^                                                  
+  File                                                                          
+"/software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14.3.0
+/lib/python3.13/concurrent/futures/_base.py", line 401, in __get_result         
+    raise self._exception                                                       
+  File                                                                          
+"/software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14.3.0
+/lib/python3.13/concurrent/futures/thread.py", line 59, in run                  
+    result = self.fn(*self.args, **self.kwargs)                                 
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/mini-swe-age
+nt/src/minisweagent/run/benchmarks/swebench.py", line 134, in process_instance  
+    model = get_model(config=config.get("model", {}))                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/mini-swe-age
+nt/src/minisweagent/models/__init__.py", line 62, in get_model                  
+    return model_class(**config)                                                
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/kvpr
+ess/mini_swe_agent_model.py", line 198, in __init__                             
+    self.tokenizer = AutoTokenizer.from_pretrained(self.config.model_name)      
+                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^      
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/models/auto/tokenization_auto.py", line 628,
+in from_pretrained                                                              
+    config = PreTrainedConfig.from_pretrained(pretrained_model_name_or_path,    
+**kwargs)                                                                       
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 531, in       
+from_pretrained                                                                 
+    config_dict, kwargs = cls.get_config_dict(pretrained_model_name_or_path,    
+**kwargs)                                                                       
+                          ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^                                                                          
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 572, in       
+get_config_dict                                                                 
+    config_dict, kwargs = cls._get_config_dict(pretrained_model_name_or_path,   
+**kwargs)                                                                       
+                          ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^                                                                         
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 627, in       
+_get_config_dict                                                                
+    resolved_config_file = cached_file(                                         
+        pretrained_model_name_or_path,                                          
+    ...<9 lines>...                                                             
+        _commit_hash=commit_hash,                                               
+    )                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 276, in cached_file     
+    file = cached_files(path_or_repo_id=path_or_repo_id, filenames=, **kwargs)  
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 468, in cached_files    
+    raise OSError(f"{e}") from e                                                
+OSError: Cannot have -- or .. in repo_id: 'princeton-nlp--SWE-Llama-7b'.        
+minisweagent: ERROR: Error in future for instance django__django-10914: Cannot  
+have -- or .. in repo_id: 'princeton-nlp--SWE-Llama-7b'.                        
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 419, in cached_files    
+    hf_hub_download(                                                            
+    ~~~~~~~~~~~~~~~^                                                            
+        path_or_repo_id,                                                        
+        ^^^^^^^^^^^^^^^^                                                        
+    ...<9 lines>...                                                             
+        local_files_only=local_files_only,                                      
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^                                      
+    )                                                                           
+    ^                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/huggingface_hub/utils/_validators.py", line 84, in       
+_inner_fn                                                                       
+    validate_repo_id(arg_value)                                                 
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^                                                 
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/huggingface_hub/utils/_validators.py", line 145, in      
+validate_repo_id                                                                
+    raise HFValidationError(f"Cannot have -- or .. in repo_id: '{repo_id}'.")   
+huggingface_hub.errors.HFValidationError: Cannot have -- or .. in repo_id:      
+'princeton-nlp--SWE-Llama-7b'.                                                  
+                                                                                
+The above exception was the direct cause of the following exception:            
+                                                                                
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/models/auto/tokenization_auto.py", line 624,
+in from_pretrained                                                              
+    config = AutoConfig.from_pretrained(                                        
+        pretrained_model_name_or_path, trust_remote_code=trust_remote_code,     
+**kwargs                                                                        
+    )                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/models/auto/configuration_auto.py", line    
+1403, in from_pretrained                                                        
+    config_dict, unused_kwargs =                                                
+PreTrainedConfig.get_config_dict(pretrained_model_name_or_path, **kwargs)       
+                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^^^^                                                      
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 572, in       
+get_config_dict                                                                 
+    config_dict, kwargs = cls._get_config_dict(pretrained_model_name_or_path,   
+**kwargs)                                                                       
+                          ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^                                                                         
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 627, in       
+_get_config_dict                                                                
+    resolved_config_file = cached_file(                                         
+        pretrained_model_name_or_path,                                          
+    ...<9 lines>...                                                             
+        _commit_hash=commit_hash,                                               
+    )                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 276, in cached_file     
+    file = cached_files(path_or_repo_id=path_or_repo_id, filenames=, **kwargs)  
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 468, in cached_files    
+    raise OSError(f"{e}") from e                                                
+OSError: Cannot have -- or .. in repo_id: 'princeton-nlp--SWE-Llama-7b'.        
+                                                                                
+During handling of the above exception, another exception occurred:             
+                                                                                
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 419, in cached_files    
+    hf_hub_download(                                                            
+    ~~~~~~~~~~~~~~~^                                                            
+        path_or_repo_id,                                                        
+        ^^^^^^^^^^^^^^^^                                                        
+    ...<9 lines>...                                                             
+        local_files_only=local_files_only,                                      
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^                                      
+    )                                                                           
+    ^                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/huggingface_hub/utils/_validators.py", line 84, in       
+_inner_fn                                                                       
+    validate_repo_id(arg_value)                                                 
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^                                                 
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/huggingface_hub/utils/_validators.py", line 145, in      
+validate_repo_id                                                                
+    raise HFValidationError(f"Cannot have -- or .. in repo_id: '{repo_id}'.")   
+huggingface_hub.errors.HFValidationError: Cannot have -- or .. in repo_id:      
+'princeton-nlp--SWE-Llama-7b'.                                                  
+                                                                                
+The above exception was the direct cause of the following exception:            
+                                                                                
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/mini-swe-age
+nt/src/minisweagent/run/benchmarks/swebench.py", line 248, in process_futures   
+    future.result()                                                             
+    ~~~~~~~~~~~~~^^                                                             
+  File                                                                          
+"/software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14.3.0
+/lib/python3.13/concurrent/futures/_base.py", line 449, in result               
+    return self.__get_result()                                                  
+           ~~~~~~~~~~~~~~~~~^^                                                  
+  File                                                                          
+"/software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14.3.0
+/lib/python3.13/concurrent/futures/_base.py", line 401, in __get_result         
+    raise self._exception                                                       
+  File                                                                          
+"/software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14.3.0
+/lib/python3.13/concurrent/futures/thread.py", line 59, in run                  
+    result = self.fn(*self.args, **self.kwargs)                                 
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/mini-swe-age
+nt/src/minisweagent/run/benchmarks/swebench.py", line 134, in process_instance  
+    model = get_model(config=config.get("model", {}))                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/mini-swe-age
+nt/src/minisweagent/models/__init__.py", line 62, in get_model                  
+    return model_class(**config)                                                
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/kvpr
+ess/mini_swe_agent_model.py", line 198, in __init__                             
+    self.tokenizer = AutoTokenizer.from_pretrained(self.config.model_name)      
+                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^      
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/models/auto/tokenization_auto.py", line 628,
+in from_pretrained                                                              
+    config = PreTrainedConfig.from_pretrained(pretrained_model_name_or_path,    
+**kwargs)                                                                       
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 531, in       
+from_pretrained                                                                 
+    config_dict, kwargs = cls.get_config_dict(pretrained_model_name_or_path,    
+**kwargs)                                                                       
+                          ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^                                                                          
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 572, in       
+get_config_dict                                                                 
+    config_dict, kwargs = cls._get_config_dict(pretrained_model_name_or_path,   
+**kwargs)                                                                       
+                          ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^                                                                         
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 627, in       
+_get_config_dict                                                                
+    resolved_config_file = cached_file(                                         
+        pretrained_model_name_or_path,                                          
+    ...<9 lines>...                                                             
+        _commit_hash=commit_hash,                                               
+    )                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 276, in cached_file     
+    file = cached_files(path_or_repo_id=path_or_repo_id, filenames=, **kwargs)  
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 468, in cached_files    
+    raise OSError(f"{e}") from e                                                
+OSError: Cannot have -- or .. in repo_id: 'princeton-nlp--SWE-Llama-7b'.        
+minisweagent: ERROR: Error in future for instance django__django-10924: Cannot  
+have -- or .. in repo_id: 'princeton-nlp--SWE-Llama-7b'.                        
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 419, in cached_files    
+    hf_hub_download(                                                            
+    ~~~~~~~~~~~~~~~^                                                            
+        path_or_repo_id,                                                        
+        ^^^^^^^^^^^^^^^^                                                        
+    ...<9 lines>...                                                             
+        local_files_only=local_files_only,                                      
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^                                      
+    )                                                                           
+    ^                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/huggingface_hub/utils/_validators.py", line 84, in       
+_inner_fn                                                                       
+    validate_repo_id(arg_value)                                                 
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^                                                 
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/huggingface_hub/utils/_validators.py", line 145, in      
+validate_repo_id                                                                
+    raise HFValidationError(f"Cannot have -- or .. in repo_id: '{repo_id}'.")   
+huggingface_hub.errors.HFValidationError: Cannot have -- or .. in repo_id:      
+'princeton-nlp--SWE-Llama-7b'.                                                  
+                                                                                
+The above exception was the direct cause of the following exception:            
+                                                                                
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/models/auto/tokenization_auto.py", line 624,
+in from_pretrained                                                              
+    config = AutoConfig.from_pretrained(                                        
+        pretrained_model_name_or_path, trust_remote_code=trust_remote_code,     
+**kwargs                                                                        
+    )                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/models/auto/configuration_auto.py", line    
+1403, in from_pretrained                                                        
+    config_dict, unused_kwargs =                                                
+PreTrainedConfig.get_config_dict(pretrained_model_name_or_path, **kwargs)       
+                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^^^^                                                      
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 572, in       
+get_config_dict                                                                 
+    config_dict, kwargs = cls._get_config_dict(pretrained_model_name_or_path,   
+**kwargs)                                                                       
+                          ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^                                                                         
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 627, in       
+_get_config_dict                                                                
+    resolved_config_file = cached_file(                                         
+        pretrained_model_name_or_path,                                          
+    ...<9 lines>...                                                             
+        _commit_hash=commit_hash,                                               
+    )                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 276, in cached_file     
+    file = cached_files(path_or_repo_id=path_or_repo_id, filenames=, **kwargs)  
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 468, in cached_files    
+    raise OSError(f"{e}") from e                                                
+OSError: Cannot have -- or .. in repo_id: 'princeton-nlp--SWE-Llama-7b'.        
+                                                                                
+During handling of the above exception, another exception occurred:             
+                                                                                
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 419, in cached_files    
+    hf_hub_download(                                                            
+    ~~~~~~~~~~~~~~~^                                                            
+        path_or_repo_id,                                                        
+        ^^^^^^^^^^^^^^^^                                                        
+    ...<9 lines>...                                                             
+        local_files_only=local_files_only,                                      
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^                                      
+    )                                                                           
+    ^                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/huggingface_hub/utils/_validators.py", line 84, in       
+_inner_fn                                                                       
+    validate_repo_id(arg_value)                                                 
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^                                                 
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/huggingface_hub/utils/_validators.py", line 145, in      
+validate_repo_id                                                                
+    raise HFValidationError(f"Cannot have -- or .. in repo_id: '{repo_id}'.")   
+huggingface_hub.errors.HFValidationError: Cannot have -- or .. in repo_id:      
+'princeton-nlp--SWE-Llama-7b'.                                                  
+                                                                                
+The above exception was the direct cause of the following exception:            
+                                                                                
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/mini-swe-age
+nt/src/minisweagent/run/benchmarks/swebench.py", line 248, in process_futures   
+    future.result()                                                             
+    ~~~~~~~~~~~~~^^                                                             
+  File                                                                          
+"/software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14.3.0
+/lib/python3.13/concurrent/futures/_base.py", line 449, in result               
+    return self.__get_result()                                                  
+           ~~~~~~~~~~~~~~~~~^^                                                  
+  File                                                                          
+"/software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14.3.0
+/lib/python3.13/concurrent/futures/_base.py", line 401, in __get_result         
+    raise self._exception                                                       
+  File                                                                          
+"/software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14.3.0
+/lib/python3.13/concurrent/futures/thread.py", line 59, in run                  
+    result = self.fn(*self.args, **self.kwargs)                                 
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/mini-swe-age
+nt/src/minisweagent/run/benchmarks/swebench.py", line 134, in process_instance  
+    model = get_model(config=config.get("model", {}))                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/mini-swe-age
+nt/src/minisweagent/models/__init__.py", line 62, in get_model                  
+    return model_class(**config)                                                
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/kvpr
+ess/mini_swe_agent_model.py", line 198, in __init__                             
+    self.tokenizer = AutoTokenizer.from_pretrained(self.config.model_name)      
+                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^      
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/models/auto/tokenization_auto.py", line 628,
+in from_pretrained                                                              
+    config = PreTrainedConfig.from_pretrained(pretrained_model_name_or_path,    
+**kwargs)                                                                       
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 531, in       
+from_pretrained                                                                 
+    config_dict, kwargs = cls.get_config_dict(pretrained_model_name_or_path,    
+**kwargs)                                                                       
+                          ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^                                                                          
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 572, in       
+get_config_dict                                                                 
+    config_dict, kwargs = cls._get_config_dict(pretrained_model_name_or_path,   
+**kwargs)                                                                       
+                          ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^                                                                         
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/configuration_utils.py", line 627, in       
+_get_config_dict                                                                
+    resolved_config_file = cached_file(                                         
+        pretrained_model_name_or_path,                                          
+    ...<9 lines>...                                                             
+        _commit_hash=commit_hash,                                               
+    )                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 276, in cached_file     
+    file = cached_files(path_or_repo_id=path_or_repo_id, filenames=, **kwargs)  
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/utils/hub.py", line 468, in cached_files    
+    raise OSError(f"{e}") from e                                                
+OSError: Cannot have -- or .. in repo_id: 'princeton-nlp--SWE-Llama-7b'.        
+  Overall Progress ($0.00) ━━━━━━━━━━━━━━━━━━━━━━━ 3/3 100% 0:00:47 eta: 0:00:00
+┏━━━━━━━━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Exit Status      ┃ Count ┃ Most recent instances                             ┃
+┡━━━━━━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ Uncaught OSError │     3 │ django__django-10924, django__django-10914,       │
+│                  │       │ astropy_...                                       │
+└──────────────────┴───────┴───────────────────────────────────────────────────┘

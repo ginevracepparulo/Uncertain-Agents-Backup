@@ -357,6 +357,91 @@ def plot_sampled_distortion(comparison: pd.DataFrame, output_dir: Path) -> None:
     plt.close(fig)
 
 
+CONVERGENCE_SE_STEM = "convergence_se_vs_N"
+CONVERGENCE_DEVIATION_STEM = "convergence_deviation_vs_N"
+CONVERGENCE_METRICS = (
+    ("H_seq", "bits/sequence"),
+    ("H_step", "bits/token"),
+    ("KL_seq", "bits/sequence"),
+    ("KL_step", "bits/token"),
+)
+
+
+def _plot_convergence_panels(
+    summary: pd.DataFrame, output_dir: Path, column: str, stem: str, ylabel: str, title: str, slope_guide: bool
+) -> None:
+    """One panel per metric of `column` against N on log-log axes, one colour per config: the
+    naive estimator solid, its Rao-Blackwellized counterpart (`<metric>_rb`) dashed in the same
+    colour. Non-positive values are dropped (the deviation is exactly 0 at N = N_max)."""
+    present = set(summary["metric"])
+    metrics = [(metric, unit) for metric, unit in CONVERGENCE_METRICS if metric in present or f"{metric}_rb" in present]
+    if not metrics:
+        return
+    colors = {label: f"C{i}" for i, label in enumerate(dict.fromkeys(summary["config_label"]))}
+    fig, axes = plt.subplots(2, 2, figsize=FIGSIZE, squeeze=False)
+    for ax, (metric, unit) in zip(axes.flat, metrics):
+        anchor = None
+        for name, linestyle, suffix in ((metric, "-", ""), (f"{metric}_rb", "--", " (RB)")):
+            rows = summary[(summary["metric"] == name) & (summary[column] > 0)]
+            for config_label, curve in rows.groupby("config_label", sort=False):
+                curve = curve.sort_values("N")
+                ax.plot(
+                    curve["N"], curve[column], marker="o", linestyle=linestyle,
+                    color=colors[config_label], label=f"{config_label}{suffix}",
+                )
+                if anchor is None:
+                    anchor = (curve["N"].iloc[0], curve[column].iloc[0])
+        if slope_guide and anchor is not None:
+            # 1/sqrt(N) through the first plotted point: a converging sample mean runs parallel to it.
+            n0, y0 = anchor
+            ns = np.array(sorted(summary["N"].unique()), dtype=float)
+            ax.plot(ns, y0 * np.sqrt(n0 / ns), color="grey", linestyle=":", linewidth=1, label="slope -1/2")
+        ax.set_xscale("log", base=2)
+        ax.set_yscale("log")
+        ax.set_xlabel("N (first N draws)")
+        ax.set_ylabel(ylabel)
+        ax.set_title(f"{metric} ({unit})")
+    for ax in list(axes.flat)[len(metrics):]:
+        ax.set_visible(False)
+    # One legend for the whole figure, below the panels: per-panel legends cover the curves.
+    legend = {}
+    for ax in axes.flat:
+        for handle, label in zip(*ax.get_legend_handles_labels()):
+            legend.setdefault(label, handle)
+    fig.legend(legend.values(), legend.keys(), loc="lower center", ncol=3, fontsize="small", frameon=False)
+    fig.suptitle(title)
+    fig.tight_layout(rect=(0, 0.15, 1, 1))
+    _save(fig, output_dir, stem)
+    plt.close(fig)
+
+
+def plot_convergence(summary: pd.DataFrame, output_dir: Path) -> None:
+    """
+    Convergence traces of the sample-mean estimators, from `write_convergence_outputs`'s
+    summary (medians over tasks of each task's first-N trace). Two figures:
+
+    - `convergence_se_vs_N`: median standard error se_N = s_N / sqrt(N). A converging estimator
+      runs parallel to the dotted slope -1/2 guide; the naive-vs-RB gap is the error-bar
+      reduction at equal N.
+    - `convergence_deviation_vs_N`: median |estimate_N - estimate_N_max|, how far the N-draw
+      estimate still is from the all-draws one -- the "has it stabilised" view.
+
+    The points are nested (each N reuses the smaller N's draws), so they are correlated and
+    neighbouring points are not independent evidence.
+    """
+    if summary.empty:
+        return
+    _plot_convergence_panels(
+        summary, output_dir, "se_median", CONVERGENCE_SE_STEM,
+        "median SE of estimate", "Standard error vs N (median over tasks)", slope_guide=True,
+    )
+    _plot_convergence_panels(
+        summary, output_dir, "abs_deviation_median", CONVERGENCE_DEVIATION_STEM,
+        "median |Δ| to final", "|estimate_N - estimate_Nmax| vs N (median over tasks)",
+        slope_guide=False,
+    )
+
+
 def plot_distortion_traces(
     per_task: pd.DataFrame,
     output_dir: Path,

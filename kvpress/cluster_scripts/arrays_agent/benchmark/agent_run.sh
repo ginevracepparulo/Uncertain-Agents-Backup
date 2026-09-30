@@ -4,8 +4,8 @@
 #SBATCH -p gpu
 #SBATCH --gpus=1
 #SBATCH --cpus-per-task=8
-#SBATCH --time=01:30:00
-#SBATCH --array=0-1
+#SBATCH --time=02:00:00
+#SBATCH --array=0-3
 #SBATCH --output=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/logs/swebench-%A_%a.out
 #SBATCH --error=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/logs/swebench-%A_%a.err
 #SBATCH --mail-type=END,FAIL,TIME_LIMIT_80
@@ -33,6 +33,8 @@ cd "$PROJ/Caching/kvpress"
 MODEL=unsloth/Llama-3.1-8B-Instruct
 MODEL_TAG=llama31_8b
 PRESS=snapkv
+DATASET=$PROJ/data/lite_arm64_v5
+DATASET_SPLIT=test
 
 # --- sharding ---------------------------------------------------------
 PER_TASK=3
@@ -40,15 +42,29 @@ START=$(( SLURM_ARRAY_TASK_ID * PER_TASK ))
 END=$(( START + PER_TASK ))
 # ----------------------------------------------------------------------
 
-RUN=./results/agent_runs/$MODEL_TAG/lite_${SLURM_ARRAY_JOB_ID}/shard_${SLURM_ARRAY_TASK_ID}
+# Defaults to this job's own array job id (a fresh run). Override with
+# --export=RUN_JOB_ID=<old SLURM_ARRAY_JOB_ID> to continue an earlier run's shard_N/ dir instead
+# of starting a new one -- mini-extra swebench already skips instances already in that dir's
+# preds.json (redo_existing defaults to false), so only the remaining instances in this shard's
+# [$START:$END) slice get (re)computed.
+RUN_JOB_ID=${RUN_JOB_ID:-$SLURM_ARRAY_JOB_ID}
+RUN=./results/agent_runs/$MODEL_TAG/lite_${RUN_JOB_ID}/shard_${SLURM_ARRAY_TASK_ID}
 mkdir -p "$RUN"
+# So a future submission can resume this one without you having to remember/look up the job
+# id: sbatch --export=RUN_JOB_ID=$(cat results/agent_runs/$MODEL_TAG/.last_run_job_id) agent_run.sh
+echo "$RUN_JOB_ID" > "./results/agent_runs/$MODEL_TAG/.last_run_job_id"
+
+# Drop any stale, abandoned instance block left over from a prior attempt at this shard before
+# mini-extra swebench appends this resume's fresh ones -- see truncate_stale_log.py; no-op on a
+# fresh RUN dir.
+python evaluation/truncate_stale_log.py "$RUN"
 
 echo "task $SLURM_ARRAY_TASK_ID -> instances [$START:$END] on $(hostname)"
 nvidia-smi --query-gpu=memory.used --format=csv
 
 mini-extra swebench \
-    --subset "$PROJ/data/lite_arm64" \
-    --split test \
+    --subset $DATASET \
+    --split $DATASET_SPLIT \
     --slice ${START}:${END} \
     -w 1 \
     --environment-class singularity \
@@ -58,7 +74,9 @@ mini-extra swebench \
     -c model.model_name=$MODEL \
     -c model.press_name=$PRESS \
     -c model.compression_ratio=0.0 \
-    -c model.max_new_tokens=512 \
+    -c model.do_sample=true \
+    -c model.temperature=0.6 \
+    -c model.top_p=1.0 \
     -c model.device=cuda \
     -c model.log_path=$RUN/agent_log.jsonl \
     -c agent.step_limit=60 \
