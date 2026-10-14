@@ -1,5 +1,6 @@
 dev_notebooks/
 results2/
+results/
 reports/
 .DS_Store
 uv.lock
