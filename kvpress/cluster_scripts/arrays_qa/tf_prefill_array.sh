@@ -36,7 +36,8 @@ PROJ=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp
 ml GPU/Python/3.13.5-bare-gcc-2025b-eb
 source "$PROJ/venvs/entropy/bin/activate"
 export HF_HOME="$PROJ/hf_cache"
-unset HF_HUB_OFFLINE HF_DATASETS_OFFLINE
+unset HF_HUB_OFFLINE HF_DATASETS_OFFLINE   # Hub stays online: datasets are streamed
+export KVPRESS_LOCAL_MODEL=1               # model + tokenizer load from $HF_HOME only
 cd "$PROJ/Caching/kvpress"
 
 python -c "import torch; assert torch.cuda.is_available(), 'NO GPU VISIBLE'; print(torch.__version__, torch.cuda.get_device_name(0))"

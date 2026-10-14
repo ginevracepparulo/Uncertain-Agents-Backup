@@ -71,9 +71,8 @@ done < <(python evaluation/swebench_image.py "$DATASET" "$DATASET_SPLIT" "${INST
 
 # --test_command for the live run, from the same TestSpec swebench's own harness runs (needs
 # `pip install swebench` in this venv, host-side only -- see evaluation/swebench_eval_script.py).
-# Its exit code is only a rough live signal, not SWE-bench's real pass/fail: regrade_unroll.py
-# below reparses each branch's captured output with swebench's actual log-parsing logic to get
-# the authoritative `resolved` column.
+# agent_unroll.py grades each branch's output itself (--swebench_dataset below): `tests_passed`
+# from the echoed test exit code, and `resolved` (= `success`) from swebench's own log parsing.
 python evaluation/swebench_eval_script.py "$DATASET" "$DATASET_SPLIT" "$SHARD" "${INSTANCE_IDS[@]}"
 
 for INSTANCE_ID in "${INSTANCE_IDS[@]}"; do
@@ -103,14 +102,13 @@ for INSTANCE_ID in "${INSTANCE_IDS[@]}"; do
         --turn_stride 5 \
         --step_limit 8 \
         --test_command "$TEST_COMMAND" \
-        --n_mc_samples 256 \
-        --mc_batch_size 32 \
+        --swebench_dataset "$DATASET" \
+        --swebench_split "$DATASET_SPLIT" \
+        --instance_id "$INSTANCE_ID" \
+        --n_mc_samples 1024 \
+        --mc_batch_size 16 \
         --mc_score_batch_size 16 \
-        --convergence_grid "[32, 64, 128, 256]" \
+        --convergence_grid "[16, 32, 64, 128, 256]" \
         -o "$OUT" \
         2>&1 | tee "$OUT/my_log.log"
-
-    # Authoritative regrade: reparses each branch's saved test_output with swebench's real
-    # log-parsing logic instead of trusting the live eval_script's raw exit code above.
-    python evaluation/regrade_unroll.py "$OUT" "$DATASET" "$DATASET_SPLIT" "$INSTANCE_ID"
 done

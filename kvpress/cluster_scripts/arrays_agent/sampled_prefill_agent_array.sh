@@ -34,7 +34,8 @@ module purge
 ml GPU/Python/3.13.5-bare-gcc-2025b-eb        # <-- must match how you built the venv
 source "$PROJ/venvs/entropy/bin/activate"
 
-unset HF_HUB_OFFLINE HF_DATASETS_OFFLINE
+unset HF_HUB_OFFLINE HF_DATASETS_OFFLINE   # Hub stays online: datasets are streamed
+export KVPRESS_LOCAL_MODEL=1               # model + tokenizer load from $HF_HOME only
 export HF_HOME="$PROJ/hf_cache"
 
 cd "$PROJ/Caching/kvpress"

@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-Pure information-theory metric math for `entropy_analysis.py`, plus the small
-dataclasses that carry the per-task inference outputs those metrics consume.
+Pure information-theory metrics for `entropy_analysis.py`, plus the small
+dataclasses that carry the per-task outputs those metrics consume.
 
-Kept dependency-free of the model/inference and orchestration code so the metric
+Dependency-free of the model/inference and orchestration code so the metric
 functions can be imported and unit-tested on their own. Import direction is
 one-way: `entropy_analysis` (inference + orchestration) imports from here; this
 module imports nothing from it.
@@ -374,6 +374,28 @@ def convergence_table(terms: torch.Tensor, grid: list[int]) -> pd.DataFrame:
             }
         )
     return pd.DataFrame(rows, columns=CONVERGENCE_COLUMNS)
+
+
+DRAWS_COLUMNS = ["task_id", "kv_caching", "ratio", "config_label", "metric", "draw", "value"]
+
+
+def draws_table(terms: torch.Tensor, ids: dict) -> pd.DataFrame:
+    """
+    The per-draw terms of one (config, metric) as a long frame with `DRAWS_COLUMNS`, one row per
+    draw, so the Monte Carlo pool can be studied offline (`mc_pool_stats.py`) without re-running
+    inference. `ids` supplies every column but `draw` (the index into the pool, 0..N-1) and
+    `value` (bits); keys outside `DRAWS_COLUMNS` (e.g. `span`) are ignored.
+
+    Non-finite terms are kept as they are -- the offline study decides what to drop. Draw i of
+    `KL_seq` and draw i of `KL_seq_rb` under one `compressed@r` are the same sequence of `full`'s
+    pool, which is what pairs the two KL estimators.
+    """
+    values = terms.detach().double().cpu().numpy()
+    frame = pd.DataFrame({"draw": np.arange(values.size), "value": values})
+    for column in DRAWS_COLUMNS:
+        if column in ids:
+            frame[column] = ids[column]
+    return frame[DRAWS_COLUMNS]
 
 
 def sequence_confidence(estimate: SequenceEntropyEstimate) -> float:

@@ -45,9 +45,11 @@ came back different from the recording and is the thing to look at when a branch
 With `--n_mc_samples > 0` every branch turn additionally gets the sampled-regime metrics of
 `entropy_analysis.py` (H_seq, confidence, KL_seq, per action/reasoning span) under full attention
 and every ratio, computed by `process_task_sampled` on the same model the rollouts use. They are
-written under `entropy/` with the dataset runs' own writer, except that the calibration target
-(`primary_score`) is the branch's rollout `success` rather than a per-turn text score: the ECE
-and reliability diagram there ask whether uncertainty at turn k predicted solving the task.
+written under `entropy/` by `entropy_analysis.write_sampled_run_outputs` itself, so those files
+are exactly what `entropy_analysis.py` writes for the same records (`primary_score` = the agent
+metric, `--ece_metric`). The rollout outcomes are added only as extra plots:
+`entropy/by_tests_passed/` and `entropy/by_resolved/` redraw the calibration figures with that
+outcome as the score, asking whether uncertainty at turn k predicted solving the task.
 
 Add `--category_model` (needs `--n_mc_samples > 0`) to additionally get `H_cat`/`KL_cat`/
 `IG_cat`: the same H_seq/KL_seq axis, but over the action *category* an LLM assigns to each
@@ -72,7 +74,6 @@ import torch
 import typer
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
 
 os.environ.setdefault("MSWEA_SILENT_STARTUP", "1")
 from minisweagent.agents.default import DefaultAgent  # noqa: E402
@@ -86,14 +87,17 @@ from agent_tasks import SPANS, load_agent_branches, load_agent_tasks  # noqa: E4
 from benchmarks.agent.calculate_metrics import score_turn  # noqa: E402
 from entropy_analysis import (  # noqa: E402
     Task,
+    load_sampled_records,
+    plot_scored_outputs,
     process_task_sampled,
     read_convergence,
     write_category_samples,
-    write_convergence_outputs,
-    write_sampled_outputs,
+    write_draws,
+    write_sampled_run_outputs,
 )
 from entropy_metrics import check_convergence_grid, default_convergence_grid  # noqa: E402
 from entropy_plots import set_format  # noqa: E402
+from unroll_grading import make_grader, plot_success_by_turn, test_outcome  # noqa: E402
 from action_classifier import load_cache, make_classifier, save_cache  # noqa: E402
 from action_taxonomy import Taxonomy  # noqa: E402
 
@@ -165,11 +169,18 @@ def replay(env, commands: list[str], gold_outputs: list[str]) -> int:
     return sum(out != gold for out, gold in zip(outputs, gold_outputs))
 
 
-def run_test(env, test_command: str) -> dict:
-    return env.execute({"command": test_command})
+def run_test(env, test_command: str, grader: Optional[Callable[[str], bool]] = None) -> dict:
+    """The command's raw `output`/`returncode`, plus `test_exit_code`, `tests_passed`, `resolved`
+    and `success` from `unroll_grading.test_outcome` -- the raw returncode of a SWE-bench eval
+    script is its trailing `git checkout`'s, not the tests'."""
+    result = env.execute({"command": test_command})
+    return {**result, **test_outcome(result["output"], result["returncode"], grader)}
 
 
-def gold_baseline(branches: list[dict], env_config: dict, out_dir: Path, test_command: str) -> dict:
+def gold_baseline(
+    branches: list[dict], env_config: dict, out_dir: Path, test_command: str,
+    grader: Optional[Callable[[str], bool]] = None,
+) -> dict:
     """Does the recorded trajectory itself pass the test? Replays every command of the last
     usable turn's prefix plus that turn's own action, then runs the check."""
     last = branches[-1]
@@ -184,15 +195,22 @@ def gold_baseline(branches: list[dict], env_config: dict, out_dir: Path, test_co
     mismatches = 0
     with suppress(Submitted):  # the recorded run's own submit command ends the replay
         mismatches = replay(env, commands, last["gold_outputs"])
-    test = run_test(env, test_command)
+    test = run_test(env, test_command, grader)
     if hasattr(env, "cleanup"):
         env.cleanup()
-    return {"gold_success": test["returncode"] == 0, "gold_test_output": test["output"], "gold_replay_mismatches": mismatches}
+    return {
+        "gold_success": test["success"],
+        "gold_test_exit_code": test["test_exit_code"],
+        "gold_tests_passed": test["tests_passed"],
+        "gold_resolved": test["resolved"],
+        "gold_test_output": test["output"],
+        "gold_replay_mismatches": mismatches,
+    }
 
 
 def run_branch(
     branch: dict, ratio: float, model, agent_config: dict, env_config: dict, branch_dir: Path,
-    task: str, test_command: str,
+    task: str, test_command: str, grader: Optional[Callable[[str], bool]] = None,
 ) -> dict:
     start = time.time()
     branch_dir.mkdir(parents=True, exist_ok=True)
@@ -214,7 +232,7 @@ def run_branch(
             f"recording logged {branch['prompt_length']}; the chat template rendered a prompt the "
             "agent never ran on, so nothing downstream would describe the recorded turn"
         )
-    test = run_test(env, test_command)
+    test = run_test(env, test_command, grader)
     # The branch turn as the harness recorded it: an assistant message carrying the executed
     # command, or a user-role FormatError reply meaning nothing ran. Scored on that, not on the
     # first fence of the text -- see `agent_tasks.executed_action`.
@@ -245,7 +263,10 @@ def run_branch(
         "exit_status": result.get("exit_status", ""),
         "submission": result.get("submission", ""),
         "test_returncode": test["returncode"],
-        "success": test["returncode"] == 0,
+        "test_exit_code": test["test_exit_code"],
+        "tests_passed": test["tests_passed"],
+        "resolved": test["resolved"],
+        "success": test["success"],
         "wall_seconds": time.time() - start,
     }
     agent.save(branch_dir / "agent.traj.json", {"info": {"branch": {**row, "test_output": test["output"]}}})
@@ -263,13 +284,20 @@ def branch_table(unroll: pd.DataFrame) -> pd.DataFrame:
     return table.assign(turn=table["turn"].astype(int)).sort_values(["turn", "ratio"])
 
 
+OUTCOME_COLUMNS = ("success", "tests_passed", "resolved")
+
+
 def summarize(unroll: pd.DataFrame, gold: dict) -> pd.DataFrame:
+    # Outcome columns as floats: a resumed run's older rows may lack tests_passed/resolved, which
+    # leaves them object-typed with NaN holes after the CSV round trip.
+    outcomes = [c for c in OUTCOME_COLUMNS if c in unroll.columns]
+    unroll = unroll.astype({c: float for c in outcomes})
     summary = (
         unroll.groupby("config_label", sort=False)
         .agg(
             ratio=("ratio", "first"),
             n_branches=("task_id", "size"),
-            success_rate=("success", "mean"),
+            **{f"{c}_rate": (c, "mean") for c in outcomes},
             mean_n_steps=("n_steps", "mean"),
             action_exact_match_mean=("action_exact_match", "mean"),
             action_f1_mean=("action_f1", "mean"),
@@ -278,25 +306,9 @@ def summarize(unroll: pd.DataFrame, gold: dict) -> pd.DataFrame:
         )
         .reset_index()
     )
-    summary["gold_success"] = gold["gold_success"]
+    for key in ("gold_success", "gold_tests_passed", "gold_resolved"):
+        summary[key] = gold.get(key)
     return summary
-
-
-def plot_success_by_turn(unroll: pd.DataFrame, out_dir: Path, fig_format: str) -> None:
-    """Success of the rollout branched at each turn, one line per ratio, plus the step count."""
-    turns = unroll["task_id"].astype(int)
-    fig, (ax_success, ax_steps) = plt.subplots(2, 1, sharex=True, figsize=(8, 6))
-    for label, group in unroll.assign(turn=turns).sort_values("turn").groupby("config_label", sort=False):
-        ax_success.plot(group["turn"], group["success"].astype(int), marker="o", label=label)
-        ax_steps.plot(group["turn"], group["n_steps"], marker="o", label=label)
-    ax_success.set_ylabel("test passed")
-    ax_success.set_yticks([0, 1])
-    ax_steps.set_ylabel("continuation steps")
-    ax_steps.set_xlabel("branch turn (task_id)")
-    ax_success.legend(loc="best", fontsize="small")
-    fig.tight_layout()
-    fig.savefig(out_dir / f"success_by_turn.{fig_format}", dpi=150)
-    plt.close(fig)
 
 
 @torch.no_grad()
@@ -306,9 +318,14 @@ def entropy_records(
     classify_fn: Optional[Callable[[list[str]], list[str]]] = None,
     convergence_grid: Optional[list[int]] = None,
     mc_score_batch_size: Optional[int] = None,
-) -> tuple[pd.DataFrame, dict[str, list[str]], pd.DataFrame]:
+    mc_auto_batch: bool = True,
+    mc_memory_margin: float = 0.7,
+    mc_memory_reserve_gib: float = 2.0,
+    run_label: str = "",
+) -> tuple[pd.DataFrame, dict[str, list[str]], pd.DataFrame, pd.DataFrame]:
     """The sampled-regime metrics of `entropy_analysis` (H_seq, confidence, KL_seq, per span,
-    plus H_cat/KL_cat when `classify_fn` is set) for one branch turn's prompt, under full
+    plus H_cat/KL_cat when `classify_fn` is set), its convergence traces and per-draw terms
+    (`process_task_sampled`'s four return values) for one branch turn's prompt, under full
     attention and every ratio -- the very function the dataset runs call, pointed at the model
     the rollouts use. One call per turn: `full`'s draws are shared by all ratios' KL estimates,
     so one call with the whole ratio list is the sweep.
@@ -321,50 +338,56 @@ def entropy_records(
         model.model, model.tokenizer, task, ratios, cfg.press_name, cfg.n_sink, n_mc_samples, max_new_tokens,
         None, cfg.decoding_compression_interval, cfg.decoding_target_size, compute_sequence_KL, mc_batch_size,
         classify_fn, convergence_grid, mc_score_batch_size,
+        mc_auto_batch=mc_auto_batch, mc_memory_margin=mc_memory_margin,
+        mc_memory_reserve_gib=mc_memory_reserve_gib, run_label=run_label,
     )
 
 
-def calibration_frame(records: pd.DataFrame, unroll: pd.DataFrame) -> pd.DataFrame:
-    """Attach each branch's rollout outcome to its entropy rows as the calibration target.
-
-    `primary_score` is what `aggregate_sampled`/the calibration plots read; making it the
-    rollout's `success` asks whether the uncertainty at turn k under ratio r predicted whether
-    acting on that turn solved the task. Entropy rows without a rollout (a resumed run that
-    added ratios) are dropped rather than scored NaN. `completion` is what the agent scorer
-    reads as the gold turn, so the summary also carries the greedy re-decode's action_f1.
-    """
-    outcome = unroll[["task_id", "config_label", "success"]].astype({"success": float})
-    frame = records.merge(outcome, on=["task_id", "config_label"], how="inner")
-    frame["primary_score"] = frame["success"]
-    frame["error"] = 1.0 - frame["primary_score"]
-    frame["completion"] = frame["gold"]
-    return frame
+OUTCOMES = ("tests_passed", "resolved")
 
 
 def write_entropy_outputs(
-    out_dir: Path, unroll: pd.DataFrame, n_ece_bins: int, ece_bin_strategy: str, compute_sequence_KL: bool
+    out_dir: Path, unroll: pd.DataFrame, raw_by_id: dict[str, dict], ece_metric: str, n_ece_bins: int,
+    ece_bin_strategy: str, compute_sequence_KL: bool, n_mc_samples: int,
 ) -> None:
-    """`entropy/` (and `entropy/<span>/`) with the sampled regime's CSVs and figures, scored by
-    rollout success -- the same writer the dataset runs use for their per-span directories."""
-    records = pd.read_csv(out_dir / "records.csv", dtype={"task_id": str, "predicted_answer": str, "gold": str},
-                          keep_default_na=False, na_values=[""])
-    records = records.drop_duplicates(subset=["task_id", "config_label", "span"], keep="last")
-    frame = calibration_frame(records, unroll)
-    n_tasks = frame["task_id"].nunique()
-    if n_tasks < 4 * n_ece_bins:
-        logger.warning(f"ECE from {n_tasks} branch turns across {n_ece_bins} bins -- illustrative only")
-    convergence = read_convergence(out_dir / "convergence.csv")
-    for span in SPANS:
-        span_rows = frame[frame["span"] == span]
-        if span_rows.empty:
+    """`entropy/` for the branch turns, in two parts that never touch each other.
+
+    1. Everything `entropy_analysis.py --trajectory_path` writes for these records -- the CSVs,
+       the KL/IG plots and the calibration plots scored by the agent metric (`action_f1` for
+       the turn and `action/`, `reasoning_f1` for `reasoning/`) -- by the very same
+       `write_sampled_run_outputs`, so the files are identical whichever script made them.
+    2. `entropy/by_<outcome>/` (and its `action/`, `reasoning/`): only the score-dependent
+       plots, redrawn with the rollout's `tests_passed` / `resolved` as the score -- did the
+       uncertainty at turn k under ratio r predict whether continuing from it passed the tests /
+       resolved the instance. In memory only; the outcomes stay in `unroll.csv`, no CSV gains
+       them. An outcome with no values (`resolved` on an ungraded run) gets no directory.
+    """
+    records = load_sampled_records(out_dir / "records.csv")
+    write_sampled_run_outputs(
+        records, raw_by_id, out_dir, "agent", ece_metric, False, n_ece_bins, ece_bin_strategy,
+        compute_sequence_KL, read_convergence(out_dir / "convergence.csv"), n_mc_samples,
+    )
+
+    raw_df = pd.DataFrame([{"task_id": tid, **raw} for tid, raw in raw_by_id.items()])
+    scored = records.merge(raw_df, on="task_id", how="left")
+    for outcome in OUTCOMES:
+        if outcome not in unroll.columns or unroll[outcome].isna().all():
             continue
-        (out_dir / span).mkdir(exist_ok=True)
-        write_sampled_outputs(span_rows, out_dir / span, "agent", "success", False, n_ece_bins, ece_bin_strategy, compute_sequence_KL)
-        if not convergence.empty:
-            write_convergence_outputs(convergence[convergence["span"] == span], out_dir / span)
-    write_sampled_outputs(frame[frame["span"] == "all"], out_dir, "agent", "success", False, n_ece_bins, ece_bin_strategy, compute_sequence_KL)
-    if not convergence.empty:
-        write_convergence_outputs(convergence[convergence["span"] == "all"], out_dir)
+        target = unroll[["task_id", "config_label", outcome]].dropna(subset=[outcome])
+        # Inner join: an entropy row whose branch has no rollout outcome (a resumed run that
+        # added ratios) is left out rather than scored NaN.
+        frame = scored.merge(target.astype({outcome: float}), on=["task_id", "config_label"], how="inner")
+        frame["primary_score"] = frame[outcome]
+        frame["error"] = 1.0 - frame["primary_score"]
+        outcome_dir = out_dir / f"by_{outcome}"
+        for span in ("all", *SPANS):
+            span_rows = frame[frame["span"] == span]
+            if span_rows.empty:
+                continue
+            span_dir = outcome_dir if span == "all" else outcome_dir / span
+            span_dir.mkdir(parents=True, exist_ok=True)
+            plot_scored_outputs(span_rows, span_dir, "agent", outcome, False, n_ece_bins, ece_bin_strategy, external_score=True)
+        logger.info(f"entropy plots scored by {outcome} -> {outcome_dir}")
 
 
 app = typer.Typer(add_completion=False)
@@ -374,7 +397,10 @@ app = typer.Typer(add_completion=False)
 def main(
     trajectory_path: str = typer.Option(..., "--trajectory_path", "--trajectory-path", help="A .traj.json or the .jsonl log KVPressLocalModel writes"),
     config_spec: list[str] = typer.Option([], "-c", "--config", help="Config files / key=value specs, as for `mini`"),
-    test_command: str = typer.Option(..., "--test_command", "--test-command", help="Shell check run in the final environment; exit code 0 = success"),
+    test_command: str = typer.Option(..., "--test_command", "--test-command", help="Shell check run in the final environment; exit code 0 = tests_passed (a SWE-bench eval script's echoed test exit code wins over its own)"),
+    swebench_dataset: Optional[str] = typer.Option(None, "--swebench_dataset", "--swebench-dataset", help="Dataset the instance comes from; grades each test run with SWE-bench (FAIL_TO_PASS/PASS_TO_PASS) into `resolved`, which then is `success`. Unset: success = tests_passed"),
+    swebench_split: str = typer.Option("test", "--swebench_split", "--swebench-split"),
+    instance_id: Optional[str] = typer.Option(None, "--instance_id", "--instance-id", help="SWE-bench instance id (needed with --swebench_dataset)"),
     output_dir: Path = typer.Option(..., "-o", "--output_dir", "--output-dir"),
     compression_ratios: str = typer.Option("[0.0, 0.25, 0.5, 0.75]", "--compression_ratios", "--compression-ratios", help="JSON list; 0.0 is the re-decode control"),
     step_limit: Optional[int] = typer.Option(None, "--step_limit", "--step-limit", help="Continuation step budget per branch (default: agent config)"),
@@ -385,12 +411,16 @@ def main(
     n_mc_samples: int = typer.Option(0, "--n_mc_samples", "--n-mc-samples", help="MC draws per config for the sampled entropy metrics at each branch turn; 0 skips them"),
     mc_batch_size: Optional[int] = typer.Option(None, "--mc_batch_size", "--mc-batch-size", help="Rows per forward pass when sampling the MC draws; None = all at once"),
     mc_score_batch_size: Optional[int] = typer.Option(None, "--mc_score_batch_size", "--mc-score-batch-size", help="Rows per pass when re-scoring full's draws for KL (default: --mc_batch_size). The Rao-Blackwellized KL pass holds two caches per row, so ~half of --mc_batch_size fits"),
+    mc_auto_batch: bool = typer.Option(True, "--mc_auto_batch/--no_mc_auto_batch", "--mc-auto-batch/--no-mc-auto-batch", help="Size each pass's rows from the context length and per-GPU memory (mc_batching.mc_batch_size_for_context), with --mc_batch_size/--mc_score_batch_size as caps"),
+    mc_memory_margin: float = typer.Option(0.7, "--mc_memory_margin", "--mc-memory-margin", help="Fraction of each GPU's modelled free memory the MC caches may use"),
+    mc_memory_reserve_gib: float = typer.Option(2.0, "--mc_memory_reserve_gib", "--mc-memory-reserve-gib", help="Fixed per-GPU overhead (CUDA context, workspaces) set aside before sizing the MC batch"),
     convergence_grid: Optional[str] = typer.Option(None, "--convergence_grid", "--convergence-grid", help="JSON list of sample sizes N for the convergence trace of every estimator: each N recomputes the estimate and its standard error from the first N of the --n_mc_samples draws (needs 2 <= N <= n_mc_samples). Default: powers of two from 2 up to n_mc_samples"),
     entropy_max_new_tokens: Optional[int] = typer.Option(None, "--entropy_max_new_tokens", "--entropy-max-new-tokens", help="Draw length cap (default: the model's max_new_tokens)"),
     compute_sequence_KL: bool = typer.Option(True, "--compute_sequence_KL/--no_compute_sequence_KL", "--compute-sequence-KL/--no-compute-sequence-KL"),
     category_model: Optional[str] = typer.Option(None, "--category_model", "--category-model", help="litellm model string; classifies each MC draw's tool call into an action category (needs --n_mc_samples > 0). Unset skips categorization entirely"),
     category_taxonomy_path: Optional[Path] = typer.Option(None, "--category_taxonomy_path", "--category-taxonomy-path", help="Taxonomy JSON to load and merge newly-proposed categories into; unset starts fresh and discards growth"),
     category_cache_path: Optional[Path] = typer.Option(None, "--category_cache_path", "--category-cache-path", help="command -> category cache, persisted across runs so identical commands are classified once"),
+    ece_metric: str = typer.Option("action_f1", "--ece_metric", "--ece-metric", help="Agent metric scoring entropy/'s own calibration plots, as entropy_analysis.py's --ece_metric: action_exact_match, action_f1, reasoning_exact_match or reasoning_f1. The rollout outcomes get entropy/by_<outcome>/ regardless"),
     n_ece_bins: int = typer.Option(5, "--n_ece_bins", "--n-ece-bins"),
     ece_bin_strategy: str = typer.Option("quantile", "--ece_bin_strategy", "--ece-bin-strategy"),
 ) -> None:
@@ -411,9 +441,17 @@ def main(
     env_config = config.get("environment", {})
     run_task = task or config.get("run", {}).get("task", "")
 
+    grader = None
+    if swebench_dataset is not None:
+        assert instance_id is not None, "--swebench_dataset needs --instance_id"
+        grader = make_grader(swebench_dataset, swebench_split, instance_id)
+
     branches = load_agent_branches(trajectory_path, n_samples)[::turn_stride]
-    gold = gold_baseline(branches, env_config, output_dir, test_command)
-    logger.info(f"gold trajectory: success={gold['gold_success']} replay_mismatches={gold['gold_replay_mismatches']}")
+    gold = gold_baseline(branches, env_config, output_dir, test_command, grader)
+    logger.info(
+        f"gold trajectory: tests_exit={gold['gold_test_exit_code']} resolved={gold['gold_resolved']} "
+        f"replay_mismatches={gold['gold_replay_mismatches']}"
+    )
     (output_dir / "gold" / "result.json").write_text(json.dumps(gold, indent=2))
 
     unroll_path = output_dir / "unroll.csv"
@@ -455,23 +493,28 @@ def main(
             if (branch["task_id"], ratio) in done:
                 continue
             branch_dir = output_dir / "branches" / f"turn{int(branch['task_id']):03d}_ratio{ratio}"
-            row = run_branch(branch, ratio, model, agent_config, env_config, branch_dir, run_task, test_command)
+            row = run_branch(branch, ratio, model, agent_config, env_config, branch_dir, run_task, test_command, grader)
             logger.info(
-                f"task {row['task_id']} {row['config_label']}: success={row['success']} "
+                f"task {row['task_id']} {row['config_label']}: tests_passed={row['tests_passed']} resolved={row['resolved']} "
                 f"exit={row['exit_status']} steps={row['n_steps']} action_f1={row['action_f1']:.2f} "
                 f"reproduces_gold={row['reproduces_gold']} replay_mismatches={row['replay_mismatches']}"
             )
             pd.DataFrame([row]).to_csv(unroll_path, mode="a", header=not unroll_path.exists(), index=False)
         if n_mc_samples > 0 and branch["task_id"] not in entropy_done:
-            records, category_samples, convergence = entropy_records(
+            records, category_samples, convergence, draws = entropy_records(
                 tasks[i], ratios, model, n_mc_samples, entropy_max_new_tokens or model.config.max_new_tokens,
                 compute_sequence_KL, mc_batch_size, classify_fn, grid, mc_score_batch_size,
+                mc_auto_batch=mc_auto_batch, mc_memory_margin=mc_memory_margin,
+                mc_memory_reserve_gib=mc_memory_reserve_gib,
+                # The agent runs keep each trajectory in a directory named after its instance.
+                run_label=Path(trajectory_path).parent.name,
             )
             records_path = entropy_dir / "records.csv"
             records.to_csv(records_path, mode="a", header=not records_path.exists(), index=False)
             if not convergence.empty:
                 convergence_path = entropy_dir / "convergence.csv"
                 convergence.to_csv(convergence_path, mode="a", header=not convergence_path.exists(), index=False)
+            write_draws(draws, branch["task_id"], entropy_dir)
             write_category_samples(category_samples, branch["task_id"], entropy_dir)
             if classify_fn is not None:
                 if category_taxonomy_path:
@@ -490,9 +533,12 @@ def main(
     summary = summarize(unroll, gold)
     summary.to_csv(output_dir / "summary.csv", index=False)
     logger.info("\n" + summary.to_string(index=False))
-    plot_success_by_turn(unroll, output_dir, fig_format)
+    plot_success_by_turn(unroll, gold, output_dir, instance_id or Path(trajectory_path).parent.name, fig_format)
     if n_mc_samples > 0:
-        write_entropy_outputs(entropy_dir, unroll, n_ece_bins, ece_bin_strategy, compute_sequence_KL)
+        write_entropy_outputs(
+            entropy_dir, unroll, {t.task_id: t.raw for t in tasks}, ece_metric, n_ece_bins, ece_bin_strategy,
+            compute_sequence_KL, n_mc_samples,
+        )
 
 
 if __name__ == "__main__":

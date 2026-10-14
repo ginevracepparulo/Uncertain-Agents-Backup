@@ -1,0 +1,54 @@
+=== astropy__astropy-12907 (./results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_0/astropy__astropy-12907/snapkv/sampled_prefill)
+0/24 branches resolved, 0/24 tests exit 0 -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_0/astropy__astropy-12907/snapkv/sampled_prefill/resolved.csv
+gold: {'gold_test_exit_code': 2, 'gold_tests_passed': False, 'gold_resolved': False, 'gold_success': False}
+joined onto results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_0/astropy__astropy-12907/snapkv/sampled_prefill/unroll.csv -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_0/astropy__astropy-12907/snapkv/sampled_prefill/unroll_regraded.csv
+-> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_0/astropy__astropy-12907/snapkv/sampled_prefill/success_by_turn.png
+rebuilt results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_0/astropy__astropy-12907/snapkv/sampled_prefill/entropy
+=== astropy__astropy-14182 (./results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_0/astropy__astropy-14182/snapkv/sampled_prefill)
+0/21 branches resolved, 0/21 tests exit 0 -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_0/astropy__astropy-14182/snapkv/sampled_prefill/resolved.csv
+gold: {'gold_test_exit_code': 1, 'gold_tests_passed': False, 'gold_resolved': False, 'gold_success': False}
+joined onto results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_0/astropy__astropy-14182/snapkv/sampled_prefill/unroll.csv -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_0/astropy__astropy-14182/snapkv/sampled_prefill/unroll_regraded.csv
+-> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_0/astropy__astropy-14182/snapkv/sampled_prefill/success_by_turn.png
+rebuilt results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_0/astropy__astropy-14182/snapkv/sampled_prefill/entropy
+=== astropy__astropy-14995 (./results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_1/astropy__astropy-14995/snapkv/sampled_prefill)
+0/33 branches resolved, 0/33 tests exit 0 -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_1/astropy__astropy-14995/snapkv/sampled_prefill/resolved.csv
+gold: {'gold_test_exit_code': 1, 'gold_tests_passed': False, 'gold_resolved': False, 'gold_success': False}
+joined onto results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_1/astropy__astropy-14995/snapkv/sampled_prefill/unroll.csv -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_1/astropy__astropy-14995/snapkv/sampled_prefill/unroll_regraded.csv
+-> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_1/astropy__astropy-14995/snapkv/sampled_prefill/success_by_turn.png
+rebuilt results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_1/astropy__astropy-14995/snapkv/sampled_prefill/entropy
+=== django__django-11001 (./results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11001/snapkv/sampled_prefill)
+0/15 branches resolved, 0/15 tests exit 0 -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11001/snapkv/sampled_prefill/resolved.csv
+gold: {'gold_test_exit_code': 1, 'gold_tests_passed': False, 'gold_resolved': False, 'gold_success': False}
+joined onto results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11001/snapkv/sampled_prefill/unroll.csv -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11001/snapkv/sampled_prefill/unroll_regraded.csv
+-> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11001/snapkv/sampled_prefill/success_by_turn.png
+rebuilt results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11001/snapkv/sampled_prefill/entropy
+=== django__django-11019 (./results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11019/snapkv/sampled_prefill)
+0/9 branches resolved, 0/9 tests exit 0 -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11019/snapkv/sampled_prefill/resolved.csv
+gold: {'gold_test_exit_code': 1, 'gold_tests_passed': False, 'gold_resolved': False, 'gold_success': False}
+joined onto results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11019/snapkv/sampled_prefill/unroll.csv -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11019/snapkv/sampled_prefill/unroll_regraded.csv
+-> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11019/snapkv/sampled_prefill/success_by_turn.png
+rebuilt results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11019/snapkv/sampled_prefill/entropy
+=== django__django-11039 (./results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11039/snapkv/sampled_prefill)
+1/15 branches resolved, 1/15 tests exit 0 -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11039/snapkv/sampled_prefill/resolved.csv
+gold: {'gold_test_exit_code': 1, 'gold_tests_passed': False, 'gold_resolved': False, 'gold_success': False}
+joined onto results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11039/snapkv/sampled_prefill/unroll.csv -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11039/snapkv/sampled_prefill/unroll_regraded.csv
+-> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11039/snapkv/sampled_prefill/success_by_turn.png
+rebuilt results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_2/django__django-11039/snapkv/sampled_prefill/entropy
+=== django__django-11049 (./results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11049/snapkv/sampled_prefill)
+0/9 branches resolved, 0/9 tests exit 0 -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11049/snapkv/sampled_prefill/resolved.csv
+gold: {'gold_test_exit_code': 1, 'gold_tests_passed': False, 'gold_resolved': False, 'gold_success': False}
+joined onto results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11049/snapkv/sampled_prefill/unroll.csv -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11049/snapkv/sampled_prefill/unroll_regraded.csv
+-> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11049/snapkv/sampled_prefill/success_by_turn.png
+rebuilt results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11049/snapkv/sampled_prefill/entropy
+=== django__django-11099 (./results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11099/snapkv/sampled_prefill)
+0/9 branches resolved, 0/9 tests exit 0 -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11099/snapkv/sampled_prefill/resolved.csv
+gold: {'gold_test_exit_code': 1, 'gold_tests_passed': False, 'gold_resolved': False, 'gold_success': False}
+joined onto results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11099/snapkv/sampled_prefill/unroll.csv -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11099/snapkv/sampled_prefill/unroll_regraded.csv
+-> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11099/snapkv/sampled_prefill/success_by_turn.png
+rebuilt results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11099/snapkv/sampled_prefill/entropy
+=== django__django-11133 (./results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11133/snapkv/sampled_prefill)
+0/24 branches resolved, 0/24 tests exit 0 -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11133/snapkv/sampled_prefill/resolved.csv
+gold: {'gold_test_exit_code': 1, 'gold_tests_passed': False, 'gold_resolved': False, 'gold_success': False}
+joined onto results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11133/snapkv/sampled_prefill/unroll.csv -> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11133/snapkv/sampled_prefill/unroll_regraded.csv
+-> results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11133/snapkv/sampled_prefill/success_by_turn.png
+rebuilt results/entropy_analysis/llama31_8b/agent/lite_3161191/shard_3/django__django-11133/snapkv/sampled_prefill/entropy

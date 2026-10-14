@@ -1,5 +1,0 @@
-instances_by_exit_status:
-    LimitsExceeded:
-    - django__django-10914
-    Submitted:
-    - astropy__astropy-14995

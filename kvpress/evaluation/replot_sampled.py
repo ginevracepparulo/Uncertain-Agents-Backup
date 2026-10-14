@@ -9,10 +9,15 @@ Why this exists: the plots are the cheap tail of a run whose expensive part is a
 disk. A run that crashed *after* writing `per_config.csv` (or one that predates a plot you
 have since added) does not need 30 GPU-minutes repeated to get its figures.
 
-    python evaluation/replot_sampled.py <results_dir> [--fig_format svg] [--tikz]
+    python evaluation/replot_sampled.py <results_dir> [--fig_format svg] [--tikz] [--labels labels.json]
 
 `--tikz` writes PGFPlots source (`<stem>.tex`) beside each image, for figures that go into a
 LaTeX document; the image file is still written either way.
+
+`--labels` overrides figure titles and axis labels: a JSON file (or inline dict) mapping a
+plotting function or a figure stem to `{key: text}`, e.g.
+`{"plot_reliability": {"title": "Calibration"}, "distortion_traces_per_task_sum": {...}}` -- the keys of each
+function are its `*_LABELS` constant in `entropy_plots.py`; see `entropy_plots.set_labels`.
 
 What it reuses and what it recomputes
 -------------------------------------
@@ -36,7 +41,8 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from entropy_analysis import build_sampled_comparison  # noqa: E402
+from agent_tasks import SPANS  # noqa: E402
+from entropy_analysis import build_sampled_comparison, read_convergence, write_convergence_outputs  # noqa: E402
 from entropy_metrics import compute_ece  # noqa: E402
 from entropy_plots import (  # noqa: E402
     plot_accuracy_vs_ratio,
@@ -46,7 +52,9 @@ from entropy_plots import (  # noqa: E402
     plot_reliability,
     plot_sampled_distortion,
     plot_step_traces,
+    load_labels,
     set_format,
+    set_labels,
     set_tikz,
 )
 
@@ -104,6 +112,21 @@ def load_per_config(results_dir: Path) -> tuple[pd.DataFrame, bool]:
     return per_config, deduped
 
 
+def load_convergence(results_dir: Path) -> pd.DataFrame:
+    """
+    The convergence traces belonging to `results_dir`, restricted to its span. An agent run
+    writes one `convergence.csv` in the top-level entropy directory, covering every span; the
+    `action/` and `reasoning/` subdirectories have none of their own, so for those the parent's
+    file is read and filtered to that span. Empty if the run wrote no convergence traces.
+    """
+    span = results_dir.name if results_dir.name in SPANS else "all"
+    source = results_dir if span == "all" else results_dir.parent
+    convergence = read_convergence(source / "convergence.csv")
+    if "span" in convergence.columns:
+        convergence = convergence[convergence["span"] == span]
+    return convergence
+
+
 def summarize(per_config: pd.DataFrame, n_ece_bins: int, ece_bin_strategy: str):
     """
     One summary row per config, mirroring `entropy_analysis.aggregate_sampled` minus the
@@ -137,12 +160,15 @@ def main(
     ece_bin_strategy: str = "quantile",
     fig_format: str = "pdf",
     tikz: bool = False,
+    labels=None,
 ) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
     # Before anything is read, so an unsupported format (or a missing tikzplotlib) fails
     # immediately rather than after the CSVs have been rewritten.
     set_format(fig_format)
     set_tikz(tikz)
+    # Figure-text overrides, keyed by plotting function or figure stem (see entropy_plots.set_labels).
+    set_labels(load_labels(labels))
     out_dir = Path(results_dir)
 
     per_config, deduped = load_per_config(out_dir)
@@ -186,8 +212,19 @@ def main(
             KL_ylabel="KL(p_full || p_comp) (bits/sequence)",
             delta_se_column="IG_seq_se", KL_se_column="KL_seq_se",
         )
+        plot_step_traces(
+            comparison, out_dir,
+            delta_column="IG_seq_rb", KL_column="KL_seq_rb",
+            delta_ylabel="IG_rb = H_rb_comp - H_rb_full (bits/sequence)",
+            KL_ylabel="KL_rb(p_full || p_comp) (bits/sequence)",
+            stem="distortion_vs_step_rb",
+            panel_stems=("information_gain_vs_step_rb", "KL_vs_step_rb"),
+            delta_se_column="IG_seq_rb_se", KL_se_column="KL_seq_rb_se",
+        )
+    # convergence_summary.csv plus the median and per-turn convergence_{se,deviation}_vs_N figures.
+    write_convergence_outputs(load_convergence(out_dir), out_dir)
     written = f".{fig_format}" + (" and .tex" if tikz else "")
-    logger.info(f"Rewrote comparison.csv, summary.csv and all {written} plots in {out_dir}")
+    logger.info(f"Rewrote comparison.csv, summary.csv, convergence_summary.csv and all {written} plots in {out_dir}")
 
 
 if __name__ == "__main__":

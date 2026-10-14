@@ -75,6 +75,7 @@ MSWEA_SILENT_STARTUP=1 .venv/bin/mini -y \
 import dataclasses
 import json
 import logging
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -184,20 +185,32 @@ class KVPressLocalModel:
             logger.info(f"Ignoring config keys not used by KVPressLocalModel: {sorted(ignored)}")
         self.config = KVPressLocalModelConfig(**{k: v for k, v in kwargs.items() if k in known_fields})
 
+        # Mirrors evaluation/entropy_analysis.py's `load_model_and_tokenizer`: "cuda" (the
+        # default on a CUDA machine) or "auto" shards the decoder layers across every visible
+        # GPU, a specific device ("cuda:1", "mps", "cpu") loads the whole model there.
         device = self.config.device
-        if device is None:
+        if device is None or device == "auto":
             if torch.cuda.is_available():
                 device = "cuda"
             elif torch.backends.mps.is_available():
                 device = "mps"
             else:
                 device = "cpu"
-        self.device = device
-        dtype = {"cuda": torch.bfloat16, "mps": torch.float16}.get(device, torch.float32)
 
-        self.tokenizer = AutoTokenizer.from_pretrained(self.config.model_name)
-        self.model = AutoModelForCausalLM.from_pretrained(self.config.model_name, torch_dtype=dtype).to(device)
+        local = os.environ.get("KVPRESS_LOCAL_MODEL") == "1"  # weights from $HF_HOME only, see entropy_analysis
+        self.tokenizer = AutoTokenizer.from_pretrained(self.config.model_name, local_files_only=local)
+        if device == "cuda":
+            self.model = AutoModelForCausalLM.from_pretrained(
+                self.config.model_name, torch_dtype=torch.bfloat16, device_map="auto", local_files_only=local
+            )
+        else:
+            dtype = {"cuda": torch.bfloat16, "mps": torch.float16}.get(device.split(":")[0], torch.float32)
+            self.model = AutoModelForCausalLM.from_pretrained(
+                self.config.model_name, torch_dtype=dtype, local_files_only=local
+            ).to(device)
         self.model.eval()
+        # Where inputs go: the embedding's device, the first GPU when sharded.
+        self.device = self.model.device
 
         self._turn = 0
         self._cost = 0.0

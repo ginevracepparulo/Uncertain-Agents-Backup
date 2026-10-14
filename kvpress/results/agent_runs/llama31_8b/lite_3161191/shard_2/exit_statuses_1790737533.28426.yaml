@@ -1,5 +1,0 @@
-instances_by_exit_status:
-    Submitted:
-    - django__django-11001
-    - django__django-11019
-    - django__django-11039

@@ -100,3 +100,616 @@ compressed@0.95 386.083130    0.138185 168.143768
 [W930 09:49:06.938267795 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 742391808 bytes (free: 742326272, total: 102005473280).
 [W930 09:49:08.534446845 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 744488960 bytes (free: 599719936, total: 102005473280).
 [W930 09:49:08.672627501 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 744488960 bytes (free: 429850624, total: 102005473280).
+2026-09-30 09:59:05,478 INFO __main__: task 30 entropy:
+   config_label      H_seq  confidence     KL_seq
+           full  21.873196    0.841019        NaN
+compressed@0.25  21.665213    0.839617   0.220464
+compressed@0.95 208.565582    0.332505 146.018143
+2026-09-30 10:00:45,819 INFO __main__: task 35 full: success=True exit=LimitsExceeded steps=8 action_f1=0.00 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:02:23,819 INFO __main__: task 35 compressed@0.25: success=True exit=LimitsExceeded steps=8 action_f1=0.00 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:03:49,795 INFO __main__: task 35 compressed@0.95: success=True exit=LimitsExceeded steps=8 action_f1=0.00 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:03:49,819 INFO entropy_analysis: task 35: prompt_len=13221 n_mc_samples=256 gold_len=362 chars
+[W930 10:03:50.226414260 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 868220928 bytes (free: 12517376, total: 102005473280).
+[W930 10:03:52.756626652 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 870318080 bytes (free: 828309504, total: 102005473280).
+[W930 10:03:53.862749908 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 870318080 bytes (free: 517931008, total: 102005473280).
+[W930 10:03:55.676493443 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 872415232 bytes (free: 423559168, total: 102005473280).
+[W930 10:03:55.782188328 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 872415232 bytes (free: 341770240, total: 102005473280).
+[W930 10:03:58.515813243 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 874512384 bytes (free: 266272768, total: 102005473280).
+[W930 10:03:58.617706732 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 874512384 bytes (free: 165609472, total: 102005473280).
+[W930 10:03:58.722504906 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 874512384 bytes (free: 106889216, total: 102005473280).
+[W930 10:04:01.437682282 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 876609536 bytes (free: 866058240, total: 102005473280).
+[W930 10:04:01.542596932 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 876609536 bytes (free: 807337984, total: 102005473280).
+[W930 10:04:04.250830762 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 878706688 bytes (free: 719257600, total: 102005473280).
+[W930 10:04:04.352597054 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 878706688 bytes (free: 637468672, total: 102005473280).
+[W930 10:04:07.055972206 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 880803840 bytes (free: 570359808, total: 102005473280).
+[W930 10:04:07.159651339 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 880803840 bytes (free: 465502208, total: 102005473280).
+[W930 10:04:07.263215660 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 880803840 bytes (free: 408879104, total: 102005473280).
+[W930 10:04:10.974159045 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 882900992 bytes (free: 310312960, total: 102005473280).
+[W930 10:04:10.078578254 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 882900992 bytes (free: 239009792, total: 102005473280).
+[W930 10:04:13.810453938 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 884998144 bytes (free: 161415168, total: 102005473280).
+[W930 10:04:13.911841170 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 884998144 bytes (free: 67043328, total: 102005473280).
+[W930 10:04:13.015793480 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 884998144 bytes (free: 10420224, total: 102005473280).
+[W930 10:05:09.004323713 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 887095296 bytes (free: 786366464, total: 102005473280).
+[W930 10:05:09.105613292 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 887095296 bytes (free: 727646208, total: 102005473280).
+[W930 10:05:12.854022419 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 889192448 bytes (free: 647954432, total: 102005473280).
+[W930 10:05:12.955485177 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 889192448 bytes (free: 561971200, total: 102005473280).
+[W930 10:05:12.056541482 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 889192448 bytes (free: 507445248, total: 102005473280).
+[W930 10:05:15.809899812 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 891289600 bytes (free: 402587648, total: 102005473280).
+[W930 10:05:15.911365194 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 891289600 bytes (free: 343867392, total: 102005473280).
+[W930 10:05:17.685900461 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 893386752 bytes (free: 264175616, total: 102005473280).
+[W930 10:05:17.785640740 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 893386752 bytes (free: 178192384, total: 102005473280).
+[W930 10:05:18.886434941 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 893386752 bytes (free: 123666432, total: 102005473280).
+[W930 10:05:20.640063376 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 895483904 bytes (free: 18808832, total: 102005473280).
+[W930 10:05:20.743228197 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 895483904 bytes (free: 855572480, total: 102005473280).
+[W930 10:05:23.507869344 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 897581056 bytes (free: 780075008, total: 102005473280).
+[W930 10:05:23.604256950 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 897581056 bytes (free: 694091776, total: 102005473280).
+[W930 10:05:23.701772812 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 897581056 bytes (free: 641662976, total: 102005473280).
+[W930 10:05:26.467291566 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 899678208 bytes (free: 549388288, total: 102005473280).
+[W930 10:05:26.567236255 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 899678208 bytes (free: 484376576, total: 102005473280).
+[W930 10:05:29.345488088 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 901775360 bytes (free: 421462016, total: 102005473280).
+[W930 10:05:29.443383779 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 901775360 bytes (free: 324993024, total: 102005473280).
+[W930 10:05:29.539670044 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 901775360 bytes (free: 272564224, total: 102005473280).
+2026-09-30 10:20:43,200 INFO __main__: task 35 entropy:
+   config_label      H_seq  confidence    KL_seq
+           full  71.328491    0.587833       NaN
+compressed@0.25  83.069908    0.546274  0.243643
+compressed@0.95 158.693573    0.430440 90.360558
+2026-09-30 10:22:27,078 INFO __main__: task 40 full: success=True exit=LimitsExceeded steps=8 action_f1=0.00 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:23:48,976 INFO __main__: task 40 compressed@0.25: success=True exit=LimitsExceeded steps=8 action_f1=0.00 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:25:28,662 INFO __main__: task 40 compressed@0.95: success=True exit=LimitsExceeded steps=8 action_f1=1.00 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:25:28,690 INFO entropy_analysis: task 40: prompt_len=15115 n_mc_samples=256 gold_len=650 chars
+[W930 10:25:29.155745731 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 991952896 bytes (free: 769589248, total: 102005473280).
+[W930 10:25:31.325979291 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 994050048 bytes (free: 8323072, total: 102005473280).
+[W930 10:25:31.397802354 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 994050048 bytes (free: 876544000, total: 102005473280).
+[W930 10:25:31.470864966 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 994050048 bytes (free: 845086720, total: 102005473280).
+[W930 10:25:31.545218677 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 994050048 bytes (free: 813629440, total: 102005473280).
+[W930 10:25:34.486955359 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 996147200 bytes (free: 759103488, total: 102005473280).
+[W930 10:25:34.560011187 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 996147200 bytes (free: 717160448, total: 102005473280).
+[W930 10:25:34.631741645 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 996147200 bytes (free: 685703168, total: 102005473280).
+[W930 10:25:34.705080184 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 996147200 bytes (free: 654245888, total: 102005473280).
+[W930 10:25:37.654846077 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 998244352 bytes (free: 612302848, total: 102005473280).
+[W930 10:25:37.726767824 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 998244352 bytes (free: 559874048, total: 102005473280).
+[W930 10:25:37.799475695 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 998244352 bytes (free: 528416768, total: 102005473280).
+[W930 10:25:38.869781457 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 998244352 bytes (free: 496959488, total: 102005473280).
+[W930 10:25:38.944982375 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 998244352 bytes (free: 465502208, total: 102005473280).
+[W930 10:25:41.897922161 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1000341504 bytes (free: 396296192, total: 102005473280).
+[W930 10:25:41.970285049 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1000341504 bytes (free: 364838912, total: 102005473280).
+[W930 10:25:41.043056117 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1000341504 bytes (free: 333381632, total: 102005473280).
+[W930 10:25:41.114304796 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1000341504 bytes (free: 301924352, total: 102005473280).
+[W930 10:25:44.003012053 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1002438656 bytes (free: 249495552, total: 102005473280).
+[W930 10:25:44.075675572 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1002438656 bytes (free: 207552512, total: 102005473280).
+[W930 10:25:44.146617829 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1002438656 bytes (free: 176095232, total: 102005473280).
+[W930 10:25:44.220211817 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1002438656 bytes (free: 144637952, total: 102005473280).
+[W930 10:25:47.105098351 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1004535808 bytes (free: 100597760, total: 102005473280).
+[W930 10:25:47.173843807 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1004535808 bytes (free: 48168960, total: 102005473280).
+[W930 10:25:47.247197833 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1004535808 bytes (free: 16711680, total: 102005473280).
+[W930 10:25:47.320324636 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1004535808 bytes (free: 989790208, total: 102005473280).
+[W930 10:25:47.389303844 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1004535808 bytes (free: 960430080, total: 102005473280).
+[W930 10:26:38.831697018 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1006632960 bytes (free: 903806976, total: 102005473280).
+[W930 10:26:38.902208236 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1006632960 bytes (free: 870252544, total: 102005473280).
+[W930 10:26:38.971565791 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1006632960 bytes (free: 840892416, total: 102005473280).
+[W930 10:26:38.042893336 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1006632960 bytes (free: 811532288, total: 102005473280).
+[W930 10:26:41.931323189 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1008730112 bytes (free: 773783552, total: 102005473280).
+[W930 10:26:41.002784427 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1008730112 bytes (free: 721354752, total: 102005473280).
+[W930 10:26:41.073110530 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1008730112 bytes (free: 691994624, total: 102005473280).
+[W930 10:26:41.142437814 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1008730112 bytes (free: 662634496, total: 102005473280).
+[W930 10:26:41.213282622 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1008730112 bytes (free: 633274368, total: 102005473280).
+[W930 10:26:44.088042693 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1010827264 bytes (free: 587137024, total: 102005473280).
+[W930 10:26:44.158518520 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1010827264 bytes (free: 545193984, total: 102005473280).
+[W930 10:26:44.226465075 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1010827264 bytes (free: 515833856, total: 102005473280).
+[W930 10:26:44.296821161 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1010827264 bytes (free: 486473728, total: 102005473280).
+[W930 10:26:44.366500850 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1010827264 bytes (free: 457113600, total: 102005473280).
+2026-09-30 10:41:30,821 INFO __main__: task 40 entropy:
+   config_label      H_seq  confidence    KL_seq
+           full  56.783836    0.634993       NaN
+compressed@0.25  51.250854    0.674586  0.030392
+compressed@0.95 299.190613    0.179512 73.685539
+2026-09-30 10:43:09,669 INFO __main__: task 45 full: success=True exit=LimitsExceeded steps=8 action_f1=1.00 reproduces_gold=True replay_mismatches=0
+2026-09-30 10:44:42,827 INFO __main__: task 45 compressed@0.25: success=True exit=LimitsExceeded steps=8 action_f1=1.00 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:46:18,439 INFO __main__: task 45 compressed@0.95: success=True exit=LimitsExceeded steps=8 action_f1=0.73 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:46:18,471 INFO entropy_analysis: task 45: prompt_len=16359 n_mc_samples=256 gold_len=320 chars
+[W930 10:46:19.977959436 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1073741824 bytes (free: 782172160, total: 102005473280).
+[W930 10:46:21.552409411 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1075838976 bytes (free: 836698112, total: 102005473280).
+[W930 10:46:21.608471416 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1075838976 bytes (free: 815726592, total: 102005473280).
+[W930 10:46:21.662595203 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1075838976 bytes (free: 796852224, total: 102005473280).
+[W930 10:46:21.718217220 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1075838976 bytes (free: 777977856, total: 102005473280).
+[W930 10:46:21.773689674 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1075838976 bytes (free: 759103488, total: 102005473280).
+[W930 10:46:22.830596582 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1075838976 bytes (free: 740229120, total: 102005473280).
+[W930 10:46:22.885374303 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1075838976 bytes (free: 721354752, total: 102005473280).
+[W930 10:46:25.860582428 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1077936128 bytes (free: 689897472, total: 102005473280).
+[W930 10:46:25.915174554 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1077936128 bytes (free: 662634496, total: 102005473280).
+[W930 10:46:25.972231635 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1077936128 bytes (free: 643760128, total: 102005473280).
+[W930 10:46:25.025908011 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1077936128 bytes (free: 624885760, total: 102005473280).
+[W930 10:46:25.081102968 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1077936128 bytes (free: 606011392, total: 102005473280).
+[W930 10:46:25.136234567 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1077936128 bytes (free: 587137024, total: 102005473280).
+[W930 10:46:25.190956961 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1077936128 bytes (free: 568262656, total: 102005473280).
+2026-09-30 10:54:39,859 INFO __main__: task 45 entropy:
+   config_label      H_seq  confidence    KL_seq
+           full   8.806648    0.919973       NaN
+compressed@0.25   9.926506    0.908535  0.090195
+compressed@0.95 546.815186    0.026722 48.030632
+2026-09-30 10:56:27,653 INFO __main__: task 50 full: success=True exit=LimitsExceeded steps=8 action_f1=0.00 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:58:09,717 INFO __main__: task 50 compressed@0.25: success=True exit=LimitsExceeded steps=8 action_f1=1.00 reproduces_gold=True replay_mismatches=0
+2026-09-30 10:59:53,507 INFO __main__: task 50 compressed@0.95: success=True exit=LimitsExceeded steps=8 action_f1=0.00 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:59:53,540 INFO entropy_analysis: task 50: prompt_len=17686 n_mc_samples=256 gold_len=320 chars
+[W930 10:59:54.103335112 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1159725056 bytes (free: 253689856, total: 102005473280).
+[W930 10:59:55.336730152 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 438239232, total: 102005473280).
+[W930 10:59:55.399518886 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 421462016, total: 102005473280).
+[W930 10:59:55.438139114 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 413073408, total: 102005473280).
+[W930 10:59:55.475058462 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 404684800, total: 102005473280).
+[W930 10:59:55.512985301 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 396296192, total: 102005473280).
+[W930 10:59:55.552119530 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 387907584, total: 102005473280).
+[W930 10:59:55.588972704 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 379518976, total: 102005473280).
+[W930 10:59:55.625706969 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 371130368, total: 102005473280).
+[W930 10:59:55.664417690 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 362741760, total: 102005473280).
+[W930 10:59:55.701229712 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 354353152, total: 102005473280).
+[W930 10:59:55.737738511 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 345964544, total: 102005473280).
+[W930 10:59:55.776342356 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 337575936, total: 102005473280).
+[W930 10:59:56.813284295 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 329187328, total: 102005473280).
+[W930 10:59:56.849985473 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 320798720, total: 102005473280).
+[W930 10:59:56.888301709 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 312410112, total: 102005473280).
+[W930 10:59:56.924699503 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1161822208 bytes (free: 304021504, total: 102005473280).
+[W930 10:59:59.015323146 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 293535744, total: 102005473280).
+[W930 10:59:59.079225384 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 278855680, total: 102005473280).
+[W930 10:59:59.115422320 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 270467072, total: 102005473280).
+[W930 10:59:59.151504892 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 262078464, total: 102005473280).
+[W930 10:59:59.189906086 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 253689856, total: 102005473280).
+[W930 10:59:59.226391205 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 245301248, total: 102005473280).
+[W930 10:59:59.262789832 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 236912640, total: 102005473280).
+[W930 10:59:59.298999983 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 228524032, total: 102005473280).
+[W930 10:59:59.335568493 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 220135424, total: 102005473280).
+[W930 10:59:59.372144682 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 211746816, total: 102005473280).
+[W930 10:59:59.408473710 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 203358208, total: 102005473280).
+[W930 10:59:59.444459388 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 194969600, total: 102005473280).
+[W930 10:59:59.480499240 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 186580992, total: 102005473280).
+[W930 10:59:59.517763154 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 178192384, total: 102005473280).
+[W930 10:59:59.554641095 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 169803776, total: 102005473280).
+[W930 10:59:59.591176677 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 161415168, total: 102005473280).
+[W930 10:59:59.629894310 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 153026560, total: 102005473280).
+[W930 11:00:02.765590192 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 134152192, total: 102005473280).
+[W930 11:00:03.803454825 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 125763584, total: 102005473280).
+[W930 11:00:03.839101473 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 117374976, total: 102005473280).
+[W930 11:00:03.874728888 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 108986368, total: 102005473280).
+[W930 11:00:03.912723437 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 100597760, total: 102005473280).
+[W930 11:00:03.948696860 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 92209152, total: 102005473280).
+[W930 11:00:03.984550413 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 83820544, total: 102005473280).
+[W930 11:00:03.021901781 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 75431936, total: 102005473280).
+[W930 11:00:03.057148215 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 67043328, total: 102005473280).
+[W930 11:00:03.092585333 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 58654720, total: 102005473280).
+[W930 11:00:03.129453418 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 50266112, total: 102005473280).
+[W930 11:00:03.164853192 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 41877504, total: 102005473280).
+[W930 11:00:03.199930640 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 33488896, total: 102005473280).
+[W930 11:00:03.237014686 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 25100288, total: 102005473280).
+[W930 11:00:03.271943978 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 16711680, total: 102005473280).
+[W930 11:00:03.308573062 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1166016512 bytes (free: 1174339584, total: 102005473280).
+[W930 11:00:06.452430218 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1165950976, total: 102005473280).
+[W930 11:00:06.515761272 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1155465216, total: 102005473280).
+[W930 11:00:06.551447310 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1149173760, total: 102005473280).
+[W930 11:00:06.588464863 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1142882304, total: 102005473280).
+[W930 11:00:06.624392015 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1136590848, total: 102005473280).
+[W930 11:00:06.659806285 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1130299392, total: 102005473280).
+[W930 11:00:06.697624871 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1124007936, total: 102005473280).
+[W930 11:00:06.732667663 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1117716480, total: 102005473280).
+[W930 11:00:06.768557664 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1111425024, total: 102005473280).
+[W930 11:00:07.805379830 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1105133568, total: 102005473280).
+[W930 11:00:07.841242119 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1098842112, total: 102005473280).
+[W930 11:00:07.876165971 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1092550656, total: 102005473280).
+[W930 11:00:07.913657079 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1086259200, total: 102005473280).
+[W930 11:00:07.948577379 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1079967744, total: 102005473280).
+[W930 11:00:07.984254905 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1073676288, total: 102005473280).
+[W930 11:00:07.020130250 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1067384832, total: 102005473280).
+[W930 11:00:07.056574571 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1061093376, total: 102005473280).
+[W930 11:00:07.092503162 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1054801920, total: 102005473280).
+[W930 11:00:07.128559975 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1048510464, total: 102005473280).
+[W930 11:00:07.164018179 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1042219008, total: 102005473280).
+[W930 11:00:07.200072398 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1035927552, total: 102005473280).
+[W930 11:00:07.235295698 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1168113664 bytes (free: 1029636096, total: 102005473280).
+[W930 11:00:10.406371802 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 1017053184, total: 102005473280).
+[W930 11:00:10.469693865 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 1008664576, total: 102005473280).
+[W930 11:00:10.504489400 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 1002373120, total: 102005473280).
+[W930 11:00:10.541670052 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 996081664, total: 102005473280).
+[W930 11:00:10.576211930 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 989790208, total: 102005473280).
+[W930 11:00:10.611701207 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 983498752, total: 102005473280).
+[W930 11:00:10.648825445 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 977207296, total: 102005473280).
+[W930 11:00:10.684390398 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 970915840, total: 102005473280).
+[W930 11:00:10.718903253 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 964624384, total: 102005473280).
+[W930 11:00:10.756082977 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 958332928, total: 102005473280).
+[W930 11:00:10.790870545 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 952041472, total: 102005473280).
+[W930 11:00:11.826026774 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 945750016, total: 102005473280).
+[W930 11:00:11.862454264 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 939458560, total: 102005473280).
+[W930 11:00:11.897694106 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 933167104, total: 102005473280).
+[W930 11:00:11.932164242 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 926875648, total: 102005473280).
+[W930 11:00:11.968446233 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 920584192, total: 102005473280).
+[W930 11:00:11.003675259 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 914292736, total: 102005473280).
+[W930 11:00:11.042161667 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 908001280, total: 102005473280).
+[W930 11:00:11.077704317 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 901709824, total: 102005473280).
+[W930 11:00:11.113927492 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 895418368, total: 102005473280).
+[W930 11:00:11.148475259 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 889126912, total: 102005473280).
+[W930 11:00:11.186145753 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1170210816 bytes (free: 882835456, total: 102005473280).
+[W930 11:00:15.091206565 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1163919360 bytes (free: 893321216, total: 102005473280).
+[W930 11:00:25.190159556 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 876544000, total: 102005473280).
+[W930 11:00:25.253942661 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 863961088, total: 102005473280).
+[W930 11:00:25.288050441 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 857669632, total: 102005473280).
+[W930 11:00:25.323634561 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 851378176, total: 102005473280).
+[W930 11:00:25.359282424 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 845086720, total: 102005473280).
+[W930 11:00:25.394086440 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 838795264, total: 102005473280).
+[W930 11:00:25.428408164 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 832503808, total: 102005473280).
+[W930 11:00:25.465032960 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 826212352, total: 102005473280).
+[W930 11:00:25.499276799 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 819920896, total: 102005473280).
+[W930 11:00:25.534111725 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 813629440, total: 102005473280).
+[W930 11:00:25.569201012 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 807337984, total: 102005473280).
+[W930 11:00:25.604712239 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 801046528, total: 102005473280).
+[W930 11:00:25.638515834 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 794755072, total: 102005473280).
+[W930 11:00:25.673512644 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 788463616, total: 102005473280).
+[W930 11:00:25.708688937 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 782172160, total: 102005473280).
+[W930 11:00:25.743483319 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 775880704, total: 102005473280).
+[W930 11:00:25.777324993 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 769589248, total: 102005473280).
+[W930 11:00:26.813911839 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 763297792, total: 102005473280).
+[W930 11:00:26.847948419 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 757006336, total: 102005473280).
+[W930 11:00:26.882810769 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 750714880, total: 102005473280).
+[W930 11:00:26.917703677 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1172307968 bytes (free: 744423424, total: 102005473280).
+[W930 11:01:28.686991774 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 583008256 bytes (free: 148832256, total: 102005473280).
+[W930 11:01:28.709954773 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 583008256 bytes (free: 153026560, total: 102005473280).
+╭───────────────────── Traceback (most recent call last) ──────────────────────╮
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/e │
+│ valuation/agent_unroll.py:466 in main                                        │
+│                                                                              │
+│   463 │   │   │   )                                                          │
+│   464 │   │   │   pd.DataFrame([row]).to_csv(unroll_path, mode="a",          │
+│       header=not unroll_path.exists(), index=False)                          │
+│   465 │   │   if n_mc_samples > 0 and branch["task_id"] not in entropy_done: │
+│ ❱ 466 │   │   │   records, category_samples, convergence = entropy_records(  │
+│   467 │   │   │   │   tasks[i], ratios, model, n_mc_samples,                 │
+│       entropy_max_new_tokens or model.config.max_new_tokens,                 │
+│   468 │   │   │   │   compute_sequence_KL, mc_batch_size, classify_fn, grid, │
+│       mc_score_batch_size,                                                   │
+│   469 │   │   │   )                                                          │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/utils/_contextlib.py:124 in decorate_context │
+│                                                                              │
+│   121 │   def decorate_context(*args, **kwargs):                             │
+│   122 │   │   # pyrefly: ignore [bad-context-manager]                        │
+│   123 │   │   with ctx_factory():                                            │
+│ ❱ 124 │   │   │   return func(*args, **kwargs)                               │
+│   125 │                                                                      │
+│   126 │   return decorate_context                                            │
+│   127                                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/e │
+│ valuation/agent_unroll.py:320 in entropy_records                             │
+│                                                                              │
+│   317 │   `KVPressLocalModel._build_press`; they mirror each other by        │
+│       construction (see that module).                                        │
+│   318 │   """                                                                │
+│   319 │   cfg = model.config                                                 │
+│ ❱ 320 │   return process_task_sampled(                                       │
+│   321 │   │   model.model, model.tokenizer, task, ratios, cfg.press_name,    │
+│       cfg.n_sink, n_mc_samples, max_new_tokens,                              │
+│   322 │   │   None, cfg.decoding_compression_interval,                       │
+│       cfg.decoding_target_size, compute_sequence_KL, mc_batch_size,          │
+│   323 │   │   classify_fn, convergence_grid, mc_score_batch_size,            │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/e │
+│ valuation/entropy_analysis.py:1973 in process_task_sampled                   │
+│                                                                              │
+│   1970 │   │   │   if supports_KL_rb(press, decode_time_eviction):           │
+│   1971 │   │   │   │   # One pass gives both: the compressed log-prob of     │
+│        each drawn token (naive KL) and                                       │
+│   1972 │   │   │   │   # the per-step KL of the whole distributions (RB KL). │
+│ ❱ 1973 │   │   │   │   comp_steps, step_KL = score_sequences_KL_rb(          │
+│   1974 │   │   │   │   │   model, full_prefilled, prefilled,                 │
+│        full_sampled.sequences, full_sampled.lengths, press, score_batch_size │
+│   1975 │   │   │   │   )                                                     │
+│   1976 │   │   │   else:                                                     │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/utils/_contextlib.py:124 in decorate_context │
+│                                                                              │
+│   121 │   def decorate_context(*args, **kwargs):                             │
+│   122 │   │   # pyrefly: ignore [bad-context-manager]                        │
+│   123 │   │   with ctx_factory():                                            │
+│ ❱ 124 │   │   │   return func(*args, **kwargs)                               │
+│   125 │                                                                      │
+│   126 │   return decorate_context                                            │
+│   127                                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/e │
+│ valuation/entropy_analysis.py:1436 in score_sequences_KL_rb                  │
+│                                                                              │
+│   1433 │   for size in resolve_mc_chunks(sequences.shape[0], mc_batch_size): │
+│   1434 │   │   rows = slice(start, start + size)                             │
+│   1435 │   │   width = int(lengths[rows].max().item())                       │
+│ ❱ 1436 │   │   logp, step_KL = score_KL_rb_chunk(                            │
+│   1437 │   │   │   model, full_prefilled, comp_prefilled, sequences[rows,    │
+│        :width], lengths[rows], press                                         │
+│   1438 │   │   )                                                             │
+│   1439 │   │   logp_parts.append(logp)                                       │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/utils/_contextlib.py:124 in decorate_context │
+│                                                                              │
+│   121 │   def decorate_context(*args, **kwargs):                             │
+│   122 │   │   # pyrefly: ignore [bad-context-manager]                        │
+│   123 │   │   with ctx_factory():                                            │
+│ ❱ 124 │   │   │   return func(*args, **kwargs)                               │
+│   125 │                                                                      │
+│   126 │   return decorate_context                                            │
+│   127                                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/e │
+│ valuation/entropy_analysis.py:1486 in score_KL_rb_chunk                      │
+│                                                                              │
+│   1483 │   │   │   # Both caches number the token as if nothing had been     │
+│        evicted (see `run_sampled_task`).                                     │
+│   1484 │   │   │   position_ids = torch.full((n_rows, 1), prompt_length + t, │
+│        device=device, dtype=torch.long)                                      │
+│   1485 │   │   │   input_ids = token.unsqueeze(1)                            │
+│ ❱ 1486 │   │   │   full_next = model(input_ids=input_ids,                    │
+│        past_key_values=full_cache, position_ids=position_ids).logits[:, -1,  │
+│        :]                                                                    │
+│   1487 │   │   │   comp_next = model(input_ids=input_ids,                    │
+│        past_key_values=comp_cache, position_ids=position_ids).logits[:, -1,  │
+│        :]                                                                    │
+│   1488 │                                                                     │
+│   1489 │   return torch.stack(step_logps, dim=1), torch.stack(step_KLs,      │
+│        dim=1)                                                                │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1778 in                 │
+│ _wrapped_call_impl                                                           │
+│                                                                              │
+│   1775 │   │   if self._compiled_call_impl is not None:                      │
+│   1776 │   │   │   return self._compiled_call_impl(*args, **kwargs)  # type: │
+│        ignore[misc]                                                          │
+│   1777 │   │   else:                                                         │
+│ ❱ 1778 │   │   │   return self._call_impl(*args, **kwargs)                   │
+│   1779 │                                                                     │
+│   1780 │   # torchrec tests the code consistency with the following code     │
+│   1781 │   # fmt: off                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1789 in _call_impl      │
+│                                                                              │
+│   1786 │   │   if not (self._backward_hooks or self._backward_pre_hooks or   │
+│        self._forward_hooks or self._forward_pre_hooks                        │
+│   1787 │   │   │   │   or _global_backward_pre_hooks or                      │
+│        _global_backward_hooks                                                │
+│   1788 │   │   │   │   or _global_forward_hooks or                           │
+│        _global_forward_pre_hooks):                                           │
+│ ❱ 1789 │   │   │   return forward_call(*args, **kwargs)                      │
+│   1790 │   │                                                                 │
+│   1791 │   │   result = None                                                 │
+│   1792 │   │   called_always_called_hooks = set()                            │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/utils/generic.py:841 in wrapper       │
+│                                                                              │
+│   838 │   │   return_dict_passed = kwargs.pop("return_dict", return_dict)    │
+│   839 │   │   if return_dict_passed is not None:                             │
+│   840 │   │   │   return_dict = return_dict_passed                           │
+│ ❱ 841 │   │   output = func(self, *args, **kwargs)                           │
+│   842 │   │   if not return_dict and not isinstance(output, tuple):          │
+│   843 │   │   │   output = output.to_tuple()                                 │
+│   844 │   │   return output                                                  │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/models/llama/modeling_llama.py:487 in │
+│ forward                                                                      │
+│                                                                              │
+│   484 │   │   >>> tokenizer.batch_decode(generate_ids,                       │
+│       skip_special_tokens=True, clean_up_tokenization_spaces=False)[0]       │
+│   485 │   │   "Hey, are you conscious? Can you talk to me?\nI'm not          │
+│       conscious, but I can talk to you."                                     │
+│   486 │   │   ```"""                                                         │
+│ ❱ 487 │   │   outputs: BaseModelOutputWithPast = self.model(                 │
+│   488 │   │   │   input_ids=input_ids,                                       │
+│   489 │   │   │   attention_mask=attention_mask,                             │
+│   490 │   │   │   position_ids=position_ids,                                 │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1778 in                 │
+│ _wrapped_call_impl                                                           │
+│                                                                              │
+│   1775 │   │   if self._compiled_call_impl is not None:                      │
+│   1776 │   │   │   return self._compiled_call_impl(*args, **kwargs)  # type: │
+│        ignore[misc]                                                          │
+│   1777 │   │   else:                                                         │
+│ ❱ 1778 │   │   │   return self._call_impl(*args, **kwargs)                   │
+│   1779 │                                                                     │
+│   1780 │   # torchrec tests the code consistency with the following code     │
+│   1781 │   # fmt: off                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1789 in _call_impl      │
+│                                                                              │
+│   1786 │   │   if not (self._backward_hooks or self._backward_pre_hooks or   │
+│        self._forward_hooks or self._forward_pre_hooks                        │
+│   1787 │   │   │   │   or _global_backward_pre_hooks or                      │
+│        _global_backward_hooks                                                │
+│   1788 │   │   │   │   or _global_forward_hooks or                           │
+│        _global_forward_pre_hooks):                                           │
+│ ❱ 1789 │   │   │   return forward_call(*args, **kwargs)                      │
+│   1790 │   │                                                                 │
+│   1791 │   │   result = None                                                 │
+│   1792 │   │   called_always_called_hooks = set()                            │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/utils/generic.py:915 in wrapper       │
+│                                                                              │
+│   912 │   │   │   │   ):                                                     │
+│   913 │   │   │   │   │   output = func(self, *args, **kwargs)               │
+│   914 │   │   │   else:                                                      │
+│ ❱ 915 │   │   │   │   output = func(self, *args, **kwargs)                   │
+│   916 │   │   # Restore original config value                                │
+│   917 │   │   finally:                                                       │
+│   918 │   │   │   if is_causal is not None:                                  │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/utils/output_capturing.py:253 in      │
+│ wrapper                                                                      │
+│                                                                              │
+│   250 │   │   │                                                              │
+│   251 │   │   │   # Run the forward                                          │
+│   252 │   │   │   try:                                                       │
+│ ❱ 253 │   │   │   │   outputs = func(self, *args, **kwargs)                  │
+│   254 │   │   │   # Reset the states                                         │
+│   255 │   │   │   finally:                                                   │
+│   256 │   │   │   │   _active_collector.reset(output_token)                  │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/models/llama/modeling_llama.py:422 in │
+│ forward                                                                      │
+│                                                                              │
+│   419 │   │   position_embeddings = self.rotary_emb(hidden_states,           │
+│       position_ids=position_ids)                                             │
+│   420 │   │                                                                  │
+│   421 │   │   for decoder_layer in self.layers[:                             │
+│       self.config.num_hidden_layers]:                                        │
+│ ❱ 422 │   │   │   hidden_states = decoder_layer(                             │
+│   423 │   │   │   │   hidden_states,                                         │
+│   424 │   │   │   │   attention_mask=causal_mask,                            │
+│   425 │   │   │   │   position_embeddings=position_embeddings,               │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/modeling_layers.py:93 in __call__     │
+│                                                                              │
+│    90 │   │   │   │   logger.warning_once(message)                           │
+│    91 │   │   │                                                              │
+│    92 │   │   │   return                                                     │
+│       self._gradient_checkpointing_func(partial(super().__call__, **kwargs), │
+│       *args)                                                                 │
+│ ❱  93 │   │   return super().__call__(*args, **kwargs)                       │
+│    94                                                                        │
+│    95                                                                        │
+│    96 @auto_docstring                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1778 in                 │
+│ _wrapped_call_impl                                                           │
+│                                                                              │
+│   1775 │   │   if self._compiled_call_impl is not None:                      │
+│   1776 │   │   │   return self._compiled_call_impl(*args, **kwargs)  # type: │
+│        ignore[misc]                                                          │
+│   1777 │   │   else:                                                         │
+│ ❱ 1778 │   │   │   return self._call_impl(*args, **kwargs)                   │
+│   1779 │                                                                     │
+│   1780 │   # torchrec tests the code consistency with the following code     │
+│   1781 │   # fmt: off                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1789 in _call_impl      │
+│                                                                              │
+│   1786 │   │   if not (self._backward_hooks or self._backward_pre_hooks or   │
+│        self._forward_hooks or self._forward_pre_hooks                        │
+│   1787 │   │   │   │   or _global_backward_pre_hooks or                      │
+│        _global_backward_hooks                                                │
+│   1788 │   │   │   │   or _global_forward_hooks or                           │
+│        _global_forward_pre_hooks):                                           │
+│ ❱ 1789 │   │   │   return forward_call(*args, **kwargs)                      │
+│   1790 │   │                                                                 │
+│   1791 │   │   result = None                                                 │
+│   1792 │   │   called_always_called_hooks = set()                            │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/models/llama/modeling_llama.py:320 in │
+│ forward                                                                      │
+│                                                                              │
+│   317 │   │   residual = hidden_states                                       │
+│   318 │   │   hidden_states = self.input_layernorm(hidden_states)            │
+│   319 │   │   # Self Attention                                               │
+│ ❱ 320 │   │   hidden_states, _ = self.self_attn(                             │
+│   321 │   │   │   hidden_states=hidden_states,                               │
+│   322 │   │   │   attention_mask=attention_mask,                             │
+│   323 │   │   │   position_ids=position_ids,                                 │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1778 in                 │
+│ _wrapped_call_impl                                                           │
+│                                                                              │
+│   1775 │   │   if self._compiled_call_impl is not None:                      │
+│   1776 │   │   │   return self._compiled_call_impl(*args, **kwargs)  # type: │
+│        ignore[misc]                                                          │
+│   1777 │   │   else:                                                         │
+│ ❱ 1778 │   │   │   return self._call_impl(*args, **kwargs)                   │
+│   1779 │                                                                     │
+│   1780 │   # torchrec tests the code consistency with the following code     │
+│   1781 │   # fmt: off                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1884 in _call_impl      │
+│                                                                              │
+│   1881 │   │   │   return inner()                                            │
+│   1882 │   │                                                                 │
+│   1883 │   │   try:                                                          │
+│ ❱ 1884 │   │   │   return inner()                                            │
+│   1885 │   │   except Exception:                                             │
+│   1886 │   │   │   # run always called hooks if they have not already been   │
+│        run                                                                   │
+│   1887 │   │   │   # For now only forward hooks have the always_call option  │
+│        but perhaps                                                           │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1832 in inner           │
+│                                                                              │
+│   1829 │   │   │   │   bw_hook = BackwardHook(self, full_backward_hooks,     │
+│        backward_pre_hooks)                                                   │
+│   1830 │   │   │   │   args = bw_hook.setup_input_hook(args)                 │
+│   1831 │   │   │                                                             │
+│ ❱ 1832 │   │   │   result = forward_call(*args, **kwargs)                    │
+│   1833 │   │   │   if _global_forward_hooks or self._forward_hooks:          │
+│   1834 │   │   │   │   for hook_id, hook in (                                │
+│   1835 │   │   │   │   │   *_global_forward_hooks.items(),                   │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/models/llama/modeling_llama.py:273 in │
+│ forward                                                                      │
+│                                                                              │
+│   270 │   │   if past_key_values is not None:                                │
+│   271 │   │   │   # sin and cos are specific to RoPE models; cache_position  │
+│       needed for the static cache                                            │
+│   272 │   │   │   cache_kwargs = {"sin": sin, "cos": cos, "cache_position":  │
+│       cache_position}                                                        │
+│ ❱ 273 │   │   │   key_states, value_states =                                 │
+│       past_key_values.update(key_states, value_states, self.layer_idx,       │
+│       cache_kwargs)                                                          │
+│   274 │   │                                                                  │
+│   275 │   │   attention_interface: Callable =                                │
+│       ALL_ATTENTION_FUNCTIONS.get_interface(                                 │
+│   276 │   │   │   self.config._attn_implementation, eager_attention_forward  │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/cache_utils.py:792 in update          │
+│                                                                              │
+│    789 │   │   │                                                             │
+│        torch.cuda.default_stream(key_states.device).wait_stream(self.prefetc │
+│        h_stream)                                                             │
+│    790 │   │   │   self.prefetch(layer_idx + 1, self.only_non_sliding)       │
+│    791 │   │                                                                 │
+│ ❱  792 │   │   keys, values = self.layers[layer_idx].update(key_states,      │
+│        value_states, cache_kwargs)                                           │
+│    793 │   │                                                                 │
+│    794 │   │   if self.offloading:                                           │
+│    795 │   │   │   self.offload(layer_idx, self.only_non_sliding)            │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/cache_utils.py:121 in update          │
+│                                                                              │
+│    118 │   │   │   self.lazy_initialization(key_states, value_states)        │
+│    119 │   │                                                                 │
+│    120 │   │   self.keys = torch.cat([self.keys, key_states], dim=-2)        │
+│ ❱  121 │   │   self.values = torch.cat([self.values, value_states], dim=-2)  │
+│    122 │   │   return self.keys, self.values                                 │
+│    123 │                                                                     │
+│    124 │   def get_mask_sizes(self, cache_position: torch.Tensor) ->         │
+│        tuple[int, int]:                                                      │
+╰──────────────────────────────────────────────────────────────────────────────╯
+OutOfMemoryError: CUDA out of memory. Tried to allocate 556.00 MiB. GPU 0 has a 
+total capacity of 95.00 GiB of which 145.94 MiB is free. Including non-PyTorch 
+memory, this process has 94.85 GiB memory in use. Of the allocated memory 79.49 
+GiB is allocated by PyTorch, and 12.27 GiB is reserved by PyTorch but 
+unallocated. If reserved but unallocated memory is large try setting 
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See 
+documentation for Memory Management  
+(https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-wi
+th-pytorch-cuda-alloc-conf)

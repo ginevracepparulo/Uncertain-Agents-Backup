@@ -1,0 +1,32 @@
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) hpc_sysenv/.1   2) hpc/.2.1.0
+/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fuzzywuzzy/fuzz.py:11: UserWarning: Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning
+  warnings.warn('Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning')
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+ECE is being estimated from 8 tasks across 5 bins (~1.6 tasks/bin). Treat it as illustrative only -- a trustworthy reliability diagram needs on the order of 100-200 tasks.
+ECE is being estimated from 5 tasks across 5 bins (~1.0 tasks/bin). Treat it as illustrative only -- a trustworthy reliability diagram needs on the order of 100-200 tasks.
+shard_0/astropy__astropy-12907 all per_config.csv IDENTICAL
+shard_0/astropy__astropy-12907 all summary.csv IDENTICAL
+shard_0/astropy__astropy-12907 all comparison.csv IDENTICAL
+shard_0/astropy__astropy-12907 action per_config.csv IDENTICAL
+shard_0/astropy__astropy-12907 action summary.csv IDENTICAL
+shard_0/astropy__astropy-12907 action comparison.csv IDENTICAL
+shard_0/astropy__astropy-12907 reasoning per_config.csv IDENTICAL
+shard_0/astropy__astropy-12907 reasoning summary.csv IDENTICAL
+shard_0/astropy__astropy-12907 reasoning comparison.csv IDENTICAL
+shard_0/astropy__astropy-12907 cols has success/tests_passed/resolved: [] primary_score==action_f1-scored: [np.float64(0.0), np.float64(0.182), np.float64(0.2), np.float64(0.333), np.float64(0.4)]
+shard_0/astropy__astropy-12907 by_ dirs: ['by_resolved/accuracy_vs_compression_ratio.png', 'by_resolved/action/accuracy_vs_compression_ratio.png', 'by_resolved/action/answer_quality_correct_fraction.png', 'by_resolved/action/calibration.png', 'by_resolved/action/entropy_traces_per_task.png', 'by_resolved/action/entropy_vs_error_ratio_0.0.png', 'by_resolved/action/entropy_vs_error_ratio_0.25.png', 'by_resolved/action/entropy_vs_error_ratio_0.95.png', 'by_resolved/action/quality_bars_and_entropy_traces.png', 'by_resolved/answer_quality_correct_fraction.png', 'by_resolved/calibration.png', 'by_resolved/entropy_traces_per_task.png']
+shard_2/django__django-11039 all per_config.csv IDENTICAL
+shard_2/django__django-11039 all summary.csv IDENTICAL
+shard_2/django__django-11039 all comparison.csv IDENTICAL
+shard_2/django__django-11039 action per_config.csv IDENTICAL
+shard_2/django__django-11039 action summary.csv IDENTICAL
+shard_2/django__django-11039 action comparison.csv IDENTICAL
+shard_2/django__django-11039 reasoning per_config.csv IDENTICAL
+shard_2/django__django-11039 reasoning summary.csv IDENTICAL
+shard_2/django__django-11039 reasoning comparison.csv IDENTICAL
+shard_2/django__django-11039 cols has success/tests_passed/resolved: [] primary_score==action_f1-scored: [np.float64(0.0), np.float64(0.267), np.float64(0.286), np.float64(0.3), np.float64(0.417)]
+shard_2/django__django-11039 by_ dirs: ['by_resolved/accuracy_vs_compression_ratio.png', 'by_resolved/action/accuracy_vs_compression_ratio.png', 'by_resolved/action/answer_quality_correct_fraction.png', 'by_resolved/action/calibration.png', 'by_resolved/action/entropy_traces_per_task.png', 'by_resolved/action/entropy_vs_error_ratio_0.0.png', 'by_resolved/action/entropy_vs_error_ratio_0.25.png', 'by_resolved/action/entropy_vs_error_ratio_0.95.png', 'by_resolved/action/quality_bars_and_entropy_traces.png', 'by_resolved/answer_quality_correct_fraction.png', 'by_resolved/calibration.png', 'by_resolved/entropy_traces_per_task.png']

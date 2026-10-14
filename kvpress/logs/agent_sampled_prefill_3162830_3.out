@@ -143,3 +143,470 @@ KVzipPress requires multiple forward passes for chunked context reconstruction, 
 2026-09-30 09:42:38,165 INFO __main__: task 0 compressed@0.95: success=True exit=LimitsExceeded steps=8 action_f1=0.00 reproduces_gold=False replay_mismatches=0
 2026-09-30 09:42:38,172 INFO entropy_analysis: task 0: prompt_len=1547 n_mc_samples=256 gold_len=313 chars
 [W930 09:43:04.190615964 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 132120576 bytes (free: 85917696, total: 102005473280).
+2026-09-30 09:59:00,052 INFO __main__: task 0 entropy:
+   config_label       H_seq  confidence     KL_seq
+           full  170.347336    0.385882        NaN
+compressed@0.25  274.128723    0.208005  52.732368
+compressed@0.95 1112.403809    0.084863 299.859924
+2026-09-30 10:00:00,691 INFO __main__: task 5 full: success=True exit=LimitsExceeded steps=8 action_f1=0.67 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:01:40,273 INFO __main__: task 5 compressed@0.25: success=True exit=LimitsExceeded steps=8 action_f1=0.20 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:02:35,725 INFO __main__: task 5 compressed@0.95: success=True exit=LimitsExceeded steps=8 action_f1=0.33 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:02:35,737 INFO entropy_analysis: task 5: prompt_len=4238 n_mc_samples=256 gold_len=427 chars
+[W930 10:02:39.945413666 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 283115520 bytes (free: 251592704, total: 102005473280).
+[W930 10:02:55.948826708 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 291504128 bytes (free: 146735104, total: 102005473280).
+2026-09-30 10:11:19,052 INFO __main__: task 5 entropy:
+   config_label      H_seq  confidence    KL_seq
+           full  78.339348    0.563831       NaN
+compressed@0.25  95.833481    0.497853  0.028094
+compressed@0.95 199.866470    0.265851 54.242096
+2026-09-30 10:12:04,715 INFO __main__: task 10 full: success=True exit=LimitsExceeded steps=8 action_f1=0.33 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:13:02,331 INFO __main__: task 10 compressed@0.25: success=True exit=LimitsExceeded steps=8 action_f1=1.00 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:13:44,021 INFO __main__: task 10 compressed@0.95: success=True exit=LimitsExceeded steps=8 action_f1=0.33 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:13:44,033 INFO entropy_analysis: task 10: prompt_len=4842 n_mc_samples=256 gold_len=260 chars
+[W930 10:13:47.345617248 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 322961408 bytes (free: 182386688, total: 102005473280).
+[W930 10:14:00.184586650 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 329252864 bytes (free: 224329728, total: 102005473280).
+2026-09-30 10:20:01,827 INFO __main__: task 10 entropy:
+   config_label      H_seq  confidence    KL_seq
+           full  54.760300    0.582811       NaN
+compressed@0.25  54.469582    0.582187  0.055893
+compressed@0.95 111.382698    0.330467 31.540422
+2026-09-30 10:20:57,124 INFO __main__: task 15 full: success=True exit=LimitsExceeded steps=8 action_f1=0.67 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:21:53,012 INFO __main__: task 15 compressed@0.25: success=True exit=LimitsExceeded steps=8 action_f1=1.00 reproduces_gold=True replay_mismatches=0
+2026-09-30 10:22:41,387 INFO __main__: task 15 compressed@0.95: success=True exit=LimitsExceeded steps=8 action_f1=0.60 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:22:41,407 INFO entropy_analysis: task 15: prompt_len=8389 n_mc_samples=256 gold_len=202 chars
+[W930 10:22:43.501315194 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 553648128 bytes (free: 41877504, total: 102005473280).
+[W930 10:22:46.843048613 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 555745280 bytes (free: 255787008, total: 102005473280).
+[W930 10:22:56.616276353 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 557842432 bytes (free: 419364864, total: 102005473280).
+2026-09-30 10:24:48,519 WARNING entropy_analysis: task 15 ratio 0.25: KL_seq=-0.010 bits < 0 at N=256 (se=0.014). KL is non-negative by definition, so this estimate is variance-dominated -- do not trust its magnitude.
+2026-09-30 10:27:34,495 INFO __main__: task 15 entropy:
+   config_label     H_seq  confidence    KL_seq
+           full 13.473021    0.847183       NaN
+compressed@0.25 14.642059    0.838113 -0.010241
+compressed@0.95 37.603523    0.643682 13.559325
+2026-09-30 10:28:30,857 INFO __main__: task 20 full: success=True exit=LimitsExceeded steps=8 action_f1=0.40 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:29:20,353 INFO __main__: task 20 compressed@0.25: success=True exit=LimitsExceeded steps=8 action_f1=1.00 reproduces_gold=True replay_mismatches=0
+2026-09-30 10:30:08,017 INFO __main__: task 20 compressed@0.95: success=True exit=LimitsExceeded steps=8 action_f1=0.40 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:30:08,040 INFO entropy_analysis: task 20: prompt_len=11188 n_mc_samples=256 gold_len=229 chars
+[W930 10:30:08.390568083 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 734003200 bytes (free: 383713280, total: 102005473280).
+[W930 10:30:09.493554902 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 736100352 bytes (free: 247398400, total: 102005473280).
+[W930 10:30:12.089600940 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 738197504 bytes (free: 473890816, total: 102005473280).
+[W930 10:30:14.687645897 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 740294656 bytes (free: 318701568, total: 102005473280).
+[W930 10:30:15.829355590 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 740294656 bytes (free: 140443648, total: 102005473280).
+[W930 10:30:21.665608657 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 742391808 bytes (free: 715063296, total: 102005473280).
+2026-09-30 10:36:52,194 INFO __main__: task 20 entropy:
+   config_label     H_seq  confidence    KL_seq
+           full 23.097677    0.792463       NaN
+compressed@0.25 25.432295    0.774003  0.291240
+compressed@0.95 79.861298    0.471357 13.894361
+2026-09-30 10:38:11,059 INFO __main__: task 25 full: success=True exit=LimitsExceeded steps=8 action_f1=1.00 reproduces_gold=True replay_mismatches=0
+2026-09-30 10:39:07,841 INFO __main__: task 25 compressed@0.25: success=True exit=LimitsExceeded steps=8 action_f1=1.00 reproduces_gold=True replay_mismatches=0
+2026-09-30 10:40:04,807 INFO __main__: task 25 compressed@0.95: success=True exit=LimitsExceeded steps=8 action_f1=0.33 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:40:04,836 INFO entropy_analysis: task 25: prompt_len=13930 n_mc_samples=256 gold_len=278 chars
+[W930 10:40:05.240985851 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 914358272 bytes (free: 134152192, total: 102005473280).
+[W930 10:40:07.392243525 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 916455424 bytes (free: 404684800, total: 102005473280).
+[W930 10:40:07.487826694 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 916455424 bytes (free: 136249344, total: 102005473280).
+[W930 10:40:10.252297755 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 918552576 bytes (free: 75431936, total: 102005473280).
+[W930 10:40:10.348004569 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 918552576 bytes (free: 903806976, total: 102005473280).
+[W930 10:40:10.443826931 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 918552576 bytes (free: 855572480, total: 102005473280).
+[W930 10:40:13.211748679 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 920649728 bytes (free: 786366464, total: 102005473280).
+[W930 10:40:13.305865265 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 920649728 bytes (free: 708771840, total: 102005473280).
+[W930 10:40:13.399648805 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 920649728 bytes (free: 660537344, total: 102005473280).
+[W930 10:40:16.182660849 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 922746880 bytes (free: 585039872, total: 102005473280).
+[W930 10:40:16.278217555 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 922746880 bytes (free: 515833856, total: 102005473280).
+[W930 10:40:16.373369376 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 922746880 bytes (free: 467599360, total: 102005473280).
+[W930 10:40:33.125224189 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 924844032 bytes (free: 381616128, total: 102005473280).
+[W930 10:40:33.218709306 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 924844032 bytes (free: 320798720, total: 102005473280).
+[W930 10:40:33.314315578 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 924844032 bytes (free: 272564224, total: 102005473280).
+2026-09-30 10:48:53,540 INFO __main__: task 25 entropy:
+   config_label     H_seq  confidence    KL_seq
+           full 13.203668    0.888889       NaN
+compressed@0.25 19.053453    0.845377  0.281966
+compressed@0.95 94.058197    0.507326 22.714230
+2026-09-30 10:49:51,717 INFO __main__: task 30 full: success=True exit=LimitsExceeded steps=8 action_f1=1.00 reproduces_gold=True replay_mismatches=0
+2026-09-30 10:50:37,992 INFO __main__: task 30 compressed@0.25: success=True exit=LimitsExceeded steps=8 action_f1=1.00 reproduces_gold=True replay_mismatches=0
+2026-09-30 10:51:46,202 INFO __main__: task 30 compressed@0.95: success=True exit=LimitsExceeded steps=8 action_f1=0.15 reproduces_gold=False replay_mismatches=0
+2026-09-30 10:51:46,234 INFO entropy_analysis: task 30: prompt_len=16729 n_mc_samples=256 gold_len=290 chars
+[W930 10:51:46.777369949 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1096810496 bytes (free: 520028160, total: 102005473280).
+[W930 10:51:47.670976699 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1098907648 bytes (free: 348061696, total: 102005473280).
+[W930 10:51:47.724508500 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1098907648 bytes (free: 1079967744, total: 102005473280).
+[W930 10:51:47.777143527 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1098907648 bytes (free: 1063190528, total: 102005473280).
+[W930 10:51:48.829896566 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1098907648 bytes (free: 1046413312, total: 102005473280).
+[W930 10:51:48.883975392 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1098907648 bytes (free: 1029636096, total: 102005473280).
+[W930 10:51:48.936779662 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1098907648 bytes (free: 1012858880, total: 102005473280).
+[W930 10:51:48.989480287 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1098907648 bytes (free: 996081664, total: 102005473280).
+[W930 10:51:48.042208591 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1098907648 bytes (free: 979304448, total: 102005473280).
+[W930 10:51:51.116905533 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1101004800 bytes (free: 947847168, total: 102005473280).
+[W930 10:51:51.169736234 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1101004800 bytes (free: 926875648, total: 102005473280).
+[W930 10:51:51.222112325 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1101004800 bytes (free: 910098432, total: 102005473280).
+[W930 10:51:51.274422464 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1101004800 bytes (free: 893321216, total: 102005473280).
+[W930 10:51:51.326716860 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1101004800 bytes (free: 876544000, total: 102005473280).
+[W930 10:51:51.379186515 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1101004800 bytes (free: 859766784, total: 102005473280).
+[W930 10:51:51.431359827 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1101004800 bytes (free: 842989568, total: 102005473280).
+[W930 10:51:51.483670063 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1101004800 bytes (free: 826212352, total: 102005473280).
+[W930 10:51:54.567588823 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1103101952 bytes (free: 798949376, total: 102005473280).
+[W930 10:51:54.621008089 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1103101952 bytes (free: 775880704, total: 102005473280).
+[W930 10:51:54.673028964 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1103101952 bytes (free: 759103488, total: 102005473280).
+[W930 10:51:54.725084397 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1103101952 bytes (free: 742326272, total: 102005473280).
+[W930 10:51:54.777097751 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1103101952 bytes (free: 725549056, total: 102005473280).
+[W930 10:51:55.829494423 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1103101952 bytes (free: 708771840, total: 102005473280).
+[W930 10:51:55.882552549 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1103101952 bytes (free: 691994624, total: 102005473280).
+[W930 10:51:55.934524561 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1103101952 bytes (free: 675217408, total: 102005473280).
+2026-09-30 10:58:18,048 INFO __main__: task 30 entropy:
+   config_label     H_seq  confidence    KL_seq
+           full  2.785957    0.972441       NaN
+compressed@0.25  2.426232    0.976241  0.002692
+compressed@0.95 49.231590    0.626292 13.582264
+2026-09-30 10:59:16,401 INFO __main__: task 35 full: success=True exit=LimitsExceeded steps=8 action_f1=0.53 reproduces_gold=False replay_mismatches=0
+2026-09-30 11:00:11,290 INFO __main__: task 35 compressed@0.25: success=True exit=LimitsExceeded steps=8 action_f1=1.00 reproduces_gold=False replay_mismatches=0
+2026-09-30 11:01:23,562 INFO __main__: task 35 compressed@0.95: success=True exit=LimitsExceeded steps=8 action_f1=0.00 reproduces_gold=False replay_mismatches=0
+2026-09-30 11:01:23,602 INFO entropy_analysis: task 35: prompt_len=20920 n_mc_samples=256 gold_len=287 chars
+[W930 11:01:24.327877131 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1371537408 bytes (free: 1069481984, total: 102005473280).
+[W930 11:01:24.575540365 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1371537408 bytes (free: 1228865536, total: 102005473280).
+[W930 11:01:24.676045650 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1371537408 bytes (free: 1230962688, total: 102005473280).
+╭───────────────────── Traceback (most recent call last) ──────────────────────╮
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/e │
+│ valuation/agent_unroll.py:466 in main                                        │
+│                                                                              │
+│   463 │   │   │   )                                                          │
+│   464 │   │   │   pd.DataFrame([row]).to_csv(unroll_path, mode="a",          │
+│       header=not unroll_path.exists(), index=False)                          │
+│   465 │   │   if n_mc_samples > 0 and branch["task_id"] not in entropy_done: │
+│ ❱ 466 │   │   │   records, category_samples, convergence = entropy_records(  │
+│   467 │   │   │   │   tasks[i], ratios, model, n_mc_samples,                 │
+│       entropy_max_new_tokens or model.config.max_new_tokens,                 │
+│   468 │   │   │   │   compute_sequence_KL, mc_batch_size, classify_fn, grid, │
+│       mc_score_batch_size,                                                   │
+│   469 │   │   │   )                                                          │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/utils/_contextlib.py:124 in decorate_context │
+│                                                                              │
+│   121 │   def decorate_context(*args, **kwargs):                             │
+│   122 │   │   # pyrefly: ignore [bad-context-manager]                        │
+│   123 │   │   with ctx_factory():                                            │
+│ ❱ 124 │   │   │   return func(*args, **kwargs)                               │
+│   125 │                                                                      │
+│   126 │   return decorate_context                                            │
+│   127                                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/e │
+│ valuation/agent_unroll.py:320 in entropy_records                             │
+│                                                                              │
+│   317 │   `KVPressLocalModel._build_press`; they mirror each other by        │
+│       construction (see that module).                                        │
+│   318 │   """                                                                │
+│   319 │   cfg = model.config                                                 │
+│ ❱ 320 │   return process_task_sampled(                                       │
+│   321 │   │   model.model, model.tokenizer, task, ratios, cfg.press_name,    │
+│       cfg.n_sink, n_mc_samples, max_new_tokens,                              │
+│   322 │   │   None, cfg.decoding_compression_interval,                       │
+│       cfg.decoding_target_size, compute_sequence_KL, mc_batch_size,          │
+│   323 │   │   classify_fn, convergence_grid, mc_score_batch_size,            │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/e │
+│ valuation/entropy_analysis.py:1945 in process_task_sampled                   │
+│                                                                              │
+│   1942 │   full_prefilled = prefill_prompt(model, prompt_ids, None)          │
+│   1943 │                                                                     │
+│   1944 │   # `full` first, and its draws kept: they are the y^(i) ~ p_full   │
+│        the KL estimator needs.                                               │
+│ ❱ 1945 │   full_sampled = run_sampled_task(                                  │
+│   1946 │   │   model, full_prefilled, None, n_mc_samples, max_new_tokens,    │
+│        eos_token_id, mc_batch_size                                           │
+│   1947 │   )                                                                 │
+│   1948 │   rows, full_categories, convergence_frames = config_row(           │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/utils/_contextlib.py:124 in decorate_context │
+│                                                                              │
+│   121 │   def decorate_context(*args, **kwargs):                             │
+│   122 │   │   # pyrefly: ignore [bad-context-manager]                        │
+│   123 │   │   with ctx_factory():                                            │
+│ ❱ 124 │   │   │   return func(*args, **kwargs)                               │
+│   125 │                                                                      │
+│   126 │   return decorate_context                                            │
+│   127                                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/e │
+│ valuation/entropy_analysis.py:1187 in run_sampled_task                       │
+│                                                                              │
+│   1184 │   chunks = resolve_mc_chunks(n_samples, mc_batch_size)              │
+│   1185 │   if len(chunks) > 1:                                               │
+│   1186 │   │   outs = [                                                      │
+│ ❱ 1187 │   │   │   sample_chunk(model, prefilled, press, size,               │
+│        max_new_tokens, eos_token_id) for size in chunks                      │
+│   1188 │   │   ]                                                             │
+│   1189 │   │   width = max(o.sequences.shape[1] for o in outs)               │
+│   1190 │   │   return SampledOutput(                                         │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/utils/_contextlib.py:124 in decorate_context │
+│                                                                              │
+│   121 │   def decorate_context(*args, **kwargs):                             │
+│   122 │   │   # pyrefly: ignore [bad-context-manager]                        │
+│   123 │   │   with ctx_factory():                                            │
+│ ❱ 124 │   │   │   return func(*args, **kwargs)                               │
+│   125 │                                                                      │
+│   126 │   return decorate_context                                            │
+│   127                                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/kvpress/e │
+│ valuation/entropy_analysis.py:1251 in sample_chunk                           │
+│                                                                              │
+│   1248 │   │   │   │   break                                                 │
+│   1249 │   │   │                                                             │
+│   1250 │   │   │   position_ids = torch.full((n_samples, 1), prompt_length + │
+│        i, device=device, dtype=torch.long)                                   │
+│ ❱ 1251 │   │   │   outputs = model(input_ids=next_token.unsqueeze(1),        │
+│        past_key_values=cache, position_ids=position_ids)                     │
+│   1252 │   │   │   next_logits = outputs.logits[:, -1, :]                    │
+│   1253 │                                                                     │
+│   1254 │   return SampledOutput(                                             │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1778 in                 │
+│ _wrapped_call_impl                                                           │
+│                                                                              │
+│   1775 │   │   if self._compiled_call_impl is not None:                      │
+│   1776 │   │   │   return self._compiled_call_impl(*args, **kwargs)  # type: │
+│        ignore[misc]                                                          │
+│   1777 │   │   else:                                                         │
+│ ❱ 1778 │   │   │   return self._call_impl(*args, **kwargs)                   │
+│   1779 │                                                                     │
+│   1780 │   # torchrec tests the code consistency with the following code     │
+│   1781 │   # fmt: off                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1789 in _call_impl      │
+│                                                                              │
+│   1786 │   │   if not (self._backward_hooks or self._backward_pre_hooks or   │
+│        self._forward_hooks or self._forward_pre_hooks                        │
+│   1787 │   │   │   │   or _global_backward_pre_hooks or                      │
+│        _global_backward_hooks                                                │
+│   1788 │   │   │   │   or _global_forward_hooks or                           │
+│        _global_forward_pre_hooks):                                           │
+│ ❱ 1789 │   │   │   return forward_call(*args, **kwargs)                      │
+│   1790 │   │                                                                 │
+│   1791 │   │   result = None                                                 │
+│   1792 │   │   called_always_called_hooks = set()                            │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/utils/generic.py:841 in wrapper       │
+│                                                                              │
+│   838 │   │   return_dict_passed = kwargs.pop("return_dict", return_dict)    │
+│   839 │   │   if return_dict_passed is not None:                             │
+│   840 │   │   │   return_dict = return_dict_passed                           │
+│ ❱ 841 │   │   output = func(self, *args, **kwargs)                           │
+│   842 │   │   if not return_dict and not isinstance(output, tuple):          │
+│   843 │   │   │   output = output.to_tuple()                                 │
+│   844 │   │   return output                                                  │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/models/llama/modeling_llama.py:487 in │
+│ forward                                                                      │
+│                                                                              │
+│   484 │   │   >>> tokenizer.batch_decode(generate_ids,                       │
+│       skip_special_tokens=True, clean_up_tokenization_spaces=False)[0]       │
+│   485 │   │   "Hey, are you conscious? Can you talk to me?\nI'm not          │
+│       conscious, but I can talk to you."                                     │
+│   486 │   │   ```"""                                                         │
+│ ❱ 487 │   │   outputs: BaseModelOutputWithPast = self.model(                 │
+│   488 │   │   │   input_ids=input_ids,                                       │
+│   489 │   │   │   attention_mask=attention_mask,                             │
+│   490 │   │   │   position_ids=position_ids,                                 │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1778 in                 │
+│ _wrapped_call_impl                                                           │
+│                                                                              │
+│   1775 │   │   if self._compiled_call_impl is not None:                      │
+│   1776 │   │   │   return self._compiled_call_impl(*args, **kwargs)  # type: │
+│        ignore[misc]                                                          │
+│   1777 │   │   else:                                                         │
+│ ❱ 1778 │   │   │   return self._call_impl(*args, **kwargs)                   │
+│   1779 │                                                                     │
+│   1780 │   # torchrec tests the code consistency with the following code     │
+│   1781 │   # fmt: off                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1789 in _call_impl      │
+│                                                                              │
+│   1786 │   │   if not (self._backward_hooks or self._backward_pre_hooks or   │
+│        self._forward_hooks or self._forward_pre_hooks                        │
+│   1787 │   │   │   │   or _global_backward_pre_hooks or                      │
+│        _global_backward_hooks                                                │
+│   1788 │   │   │   │   or _global_forward_hooks or                           │
+│        _global_forward_pre_hooks):                                           │
+│ ❱ 1789 │   │   │   return forward_call(*args, **kwargs)                      │
+│   1790 │   │                                                                 │
+│   1791 │   │   result = None                                                 │
+│   1792 │   │   called_always_called_hooks = set()                            │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/utils/generic.py:915 in wrapper       │
+│                                                                              │
+│   912 │   │   │   │   ):                                                     │
+│   913 │   │   │   │   │   output = func(self, *args, **kwargs)               │
+│   914 │   │   │   else:                                                      │
+│ ❱ 915 │   │   │   │   output = func(self, *args, **kwargs)                   │
+│   916 │   │   # Restore original config value                                │
+│   917 │   │   finally:                                                       │
+│   918 │   │   │   if is_causal is not None:                                  │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/utils/output_capturing.py:253 in      │
+│ wrapper                                                                      │
+│                                                                              │
+│   250 │   │   │                                                              │
+│   251 │   │   │   # Run the forward                                          │
+│   252 │   │   │   try:                                                       │
+│ ❱ 253 │   │   │   │   outputs = func(self, *args, **kwargs)                  │
+│   254 │   │   │   # Reset the states                                         │
+│   255 │   │   │   finally:                                                   │
+│   256 │   │   │   │   _active_collector.reset(output_token)                  │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/models/llama/modeling_llama.py:422 in │
+│ forward                                                                      │
+│                                                                              │
+│   419 │   │   position_embeddings = self.rotary_emb(hidden_states,           │
+│       position_ids=position_ids)                                             │
+│   420 │   │                                                                  │
+│   421 │   │   for decoder_layer in self.layers[:                             │
+│       self.config.num_hidden_layers]:                                        │
+│ ❱ 422 │   │   │   hidden_states = decoder_layer(                             │
+│   423 │   │   │   │   hidden_states,                                         │
+│   424 │   │   │   │   attention_mask=causal_mask,                            │
+│   425 │   │   │   │   position_embeddings=position_embeddings,               │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/modeling_layers.py:93 in __call__     │
+│                                                                              │
+│    90 │   │   │   │   logger.warning_once(message)                           │
+│    91 │   │   │                                                              │
+│    92 │   │   │   return                                                     │
+│       self._gradient_checkpointing_func(partial(super().__call__, **kwargs), │
+│       *args)                                                                 │
+│ ❱  93 │   │   return super().__call__(*args, **kwargs)                       │
+│    94                                                                        │
+│    95                                                                        │
+│    96 @auto_docstring                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1778 in                 │
+│ _wrapped_call_impl                                                           │
+│                                                                              │
+│   1775 │   │   if self._compiled_call_impl is not None:                      │
+│   1776 │   │   │   return self._compiled_call_impl(*args, **kwargs)  # type: │
+│        ignore[misc]                                                          │
+│   1777 │   │   else:                                                         │
+│ ❱ 1778 │   │   │   return self._call_impl(*args, **kwargs)                   │
+│   1779 │                                                                     │
+│   1780 │   # torchrec tests the code consistency with the following code     │
+│   1781 │   # fmt: off                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1789 in _call_impl      │
+│                                                                              │
+│   1786 │   │   if not (self._backward_hooks or self._backward_pre_hooks or   │
+│        self._forward_hooks or self._forward_pre_hooks                        │
+│   1787 │   │   │   │   or _global_backward_pre_hooks or                      │
+│        _global_backward_hooks                                                │
+│   1788 │   │   │   │   or _global_forward_hooks or                           │
+│        _global_forward_pre_hooks):                                           │
+│ ❱ 1789 │   │   │   return forward_call(*args, **kwargs)                      │
+│   1790 │   │                                                                 │
+│   1791 │   │   result = None                                                 │
+│   1792 │   │   called_always_called_hooks = set()                            │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/models/llama/modeling_llama.py:320 in │
+│ forward                                                                      │
+│                                                                              │
+│   317 │   │   residual = hidden_states                                       │
+│   318 │   │   hidden_states = self.input_layernorm(hidden_states)            │
+│   319 │   │   # Self Attention                                               │
+│ ❱ 320 │   │   hidden_states, _ = self.self_attn(                             │
+│   321 │   │   │   hidden_states=hidden_states,                               │
+│   322 │   │   │   attention_mask=attention_mask,                             │
+│   323 │   │   │   position_ids=position_ids,                                 │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1778 in                 │
+│ _wrapped_call_impl                                                           │
+│                                                                              │
+│   1775 │   │   if self._compiled_call_impl is not None:                      │
+│   1776 │   │   │   return self._compiled_call_impl(*args, **kwargs)  # type: │
+│        ignore[misc]                                                          │
+│   1777 │   │   else:                                                         │
+│ ❱ 1778 │   │   │   return self._call_impl(*args, **kwargs)                   │
+│   1779 │                                                                     │
+│   1780 │   # torchrec tests the code consistency with the following code     │
+│   1781 │   # fmt: off                                                        │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/torch/nn/modules/module.py:1789 in _call_impl      │
+│                                                                              │
+│   1786 │   │   if not (self._backward_hooks or self._backward_pre_hooks or   │
+│        self._forward_hooks or self._forward_pre_hooks                        │
+│   1787 │   │   │   │   or _global_backward_pre_hooks or                      │
+│        _global_backward_hooks                                                │
+│   1788 │   │   │   │   or _global_forward_hooks or                           │
+│        _global_forward_pre_hooks):                                           │
+│ ❱ 1789 │   │   │   return forward_call(*args, **kwargs)                      │
+│   1790 │   │                                                                 │
+│   1791 │   │   result = None                                                 │
+│   1792 │   │   called_always_called_hooks = set()                            │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/models/llama/modeling_llama.py:273 in │
+│ forward                                                                      │
+│                                                                              │
+│   270 │   │   if past_key_values is not None:                                │
+│   271 │   │   │   # sin and cos are specific to RoPE models; cache_position  │
+│       needed for the static cache                                            │
+│   272 │   │   │   cache_kwargs = {"sin": sin, "cos": cos, "cache_position":  │
+│       cache_position}                                                        │
+│ ❱ 273 │   │   │   key_states, value_states =                                 │
+│       past_key_values.update(key_states, value_states, self.layer_idx,       │
+│       cache_kwargs)                                                          │
+│   274 │   │                                                                  │
+│   275 │   │   attention_interface: Callable =                                │
+│       ALL_ATTENTION_FUNCTIONS.get_interface(                                 │
+│   276 │   │   │   self.config._attn_implementation, eager_attention_forward  │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/cache_utils.py:792 in update          │
+│                                                                              │
+│    789 │   │   │                                                             │
+│        torch.cuda.default_stream(key_states.device).wait_stream(self.prefetc │
+│        h_stream)                                                             │
+│    790 │   │   │   self.prefetch(layer_idx + 1, self.only_non_sliding)       │
+│    791 │   │                                                                 │
+│ ❱  792 │   │   keys, values = self.layers[layer_idx].update(key_states,      │
+│        value_states, cache_kwargs)                                           │
+│    793 │   │                                                                 │
+│    794 │   │   if self.offloading:                                           │
+│    795 │   │   │   self.offload(layer_idx, self.only_non_sliding)            │
+│                                                                              │
+│ /nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib │
+│ /python3.13/site-packages/transformers/cache_utils.py:121 in update          │
+│                                                                              │
+│    118 │   │   │   self.lazy_initialization(key_states, value_states)        │
+│    119 │   │                                                                 │
+│    120 │   │   self.keys = torch.cat([self.keys, key_states], dim=-2)        │
+│ ❱  121 │   │   self.values = torch.cat([self.values, value_states], dim=-2)  │
+│    122 │   │   return self.keys, self.values                                 │
+│    123 │                                                                     │
+│    124 │   def get_mask_sizes(self, cache_position: torch.Tensor) ->         │
+│        tuple[int, int]:                                                      │
+╰──────────────────────────────────────────────────────────────────────────────╯
+OutOfMemoryError: CUDA out of memory. Tried to allocate 1.28 GiB. GPU 0 has a 
+total capacity of 95.00 GiB of which 1.15 GiB is free. Including non-PyTorch 
+memory, this process has 93.85 GiB memory in use. Of the allocated memory 88.17 
+GiB is allocated by PyTorch, and 3.31 GiB is reserved by PyTorch but 
+unallocated. If reserved but unallocated memory is large try setting 
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See 
+documentation for Memory Management  
+(https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-wi
+th-pytorch-cuda-alloc-conf)

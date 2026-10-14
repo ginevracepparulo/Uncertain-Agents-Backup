@@ -5,10 +5,15 @@
 Rebuild every teacher-forced CSV and plot for a finished results directory, from
 `records.csv` alone -- no model, no GPU, no re-scoring.
 
-    python evaluation/replot_teacher_forced.py <results_dir> [--fig_format svg] [--tikz]
+    python evaluation/replot_teacher_forced.py <results_dir> [--fig_format svg] [--tikz] [--labels labels.json]
 
 `--tikz` writes PGFPlots source (`<stem>.tex`) beside each image, for figures that go into a
 LaTeX document; the image file is still written either way.
+
+`--labels` overrides figure titles and axis labels: a JSON file (or inline dict) mapping a
+plotting function or a figure stem to `{key: text}`, e.g.
+`{"plot_reliability": {"title": "Calibration"}, "distortion_traces_per_task_sum": {...}}` -- the keys of each
+function are its `*_LABELS` constant in `entropy_plots.py`; see `entropy_plots.set_labels`.
 
 Why this exists: `records.csv` holds the per-position entropy / KL / cross-entropy that cost
 the GPU time, and every other teacher-forced artifact is a pure pandas aggregation of it. A run
@@ -33,7 +38,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from entropy_analysis import write_teacher_forced_outputs  # noqa: E402
-from entropy_plots import set_format, set_tikz  # noqa: E402
+from entropy_plots import load_labels, set_format, set_labels, set_tikz  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -80,13 +85,15 @@ def load_records(results_dir: Path) -> pd.DataFrame:
 
 def main(
     results_dir: str, n_sink: int = 4, press_name: str = "streaming_llm",
-    fig_format: str = "png", tikz: bool = False,
+    fig_format: str = "png", tikz: bool = False, labels=None,
 ) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
     # Before anything is read, so an unsupported format (or a missing tikzplotlib) fails
     # immediately rather than after the CSVs have been rewritten.
     set_format(fig_format)
     set_tikz(tikz)
+    # Figure-text overrides, keyed by plotting function or figure stem (see entropy_plots.set_labels).
+    set_labels(load_labels(labels))
     out_dir = Path(results_dir)
 
     records = load_records(out_dir)

@@ -9,13 +9,13 @@ This is the same text the official harness runs inside the instance container an
 output of (`swebench.harness.run_evaluation`: `bash /eval.sh`, its stdout later parsed by
 `get_eval_report`). It's built here via `make_test_spec(instance)` -- a pure function of the
 dataset row -- rather than read off the dataset's own `eval_script` column, so
-`evaluation/regrade_unroll.py` can independently call `make_test_spec` on the same row later and
+`evaluation/unroll_grading.py` can independently call `make_test_spec` on the same row later and
 get back the identical text its `START_TEST_OUTPUT`/`END_TEST_OUTPUT` framing depends on, without
 the two scripts needing to share any state.
 
 Its raw exit code (what `agent_unroll.py` turns into `success` in `unroll.csv`) is only a
 *rough* live signal -- SWE-bench's real pass/fail determination needs framework-specific log
-parsing against `FAIL_TO_PASS`/`PASS_TO_PASS`, not an exit code; see `regrade_unroll.py` for
+parsing against `FAIL_TO_PASS`/`PASS_TO_PASS`, not an exit code; see `unroll_grading.py` for
 that. Needs the `swebench` package (`pip install swebench`) in whatever environment runs this
 -- not inside the replayed container, just here on the host.
 

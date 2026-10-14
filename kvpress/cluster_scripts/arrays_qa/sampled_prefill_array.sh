@@ -37,7 +37,8 @@ ml GPU/Python/3.13.5-bare-gcc-2025b-eb        # <-- must match how you built the
 source "$PROJ/venvs/entropy/bin/activate"
 
 export HF_HOME="$PROJ/hf_cache"
-unset HF_HUB_OFFLINE HF_DATASETS_OFFLINE
+unset HF_HUB_OFFLINE HF_DATASETS_OFFLINE   # Hub stays online: datasets are streamed
+export KVPRESS_LOCAL_MODEL=1               # model + tokenizer load from $HF_HOME only
 
 cd "$PROJ/Caching/kvpress"
 
