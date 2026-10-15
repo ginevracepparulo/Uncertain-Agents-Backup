@@ -20,11 +20,11 @@ import pandas as pd
 import pytest
 
 os.environ.setdefault("MSWEA_SILENT_STARTUP", "1")
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evaluation"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evaluation" / "entropy"))
 
-from agent_tasks import executed_action, gold_commands, load_agent_branches, load_agent_tasks  # noqa: E402
 from agent_unroll import calibration_frame, run_branch  # noqa: E402
-from entropy_analysis import Task  # noqa: E402
+from benchmark_tasks import Task  # noqa: E402
+from create_agentic_tasks import executed_action, gold_commands, load_agent_branches, load_agent_tasks  # noqa: E402
 
 
 def _assistant(content: str, command: str | None) -> dict:

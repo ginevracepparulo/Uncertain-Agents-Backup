@@ -9,20 +9,20 @@ SUSPICIOUS.
 Per-script documents (written in later passes; the index at the bottom of this file is
 refreshed as they land):
 
-| Doc                            | Covers                                            | Status when this README was written |
-| :----------------------------- | :------------------------------------------------ | :---------------------------------- |
-| `docs/entropy_analysis.md`     | `evaluation/entropy_analysis.py` (entry point)    | not yet written                     |
-| `docs/entropy_metrics.md`      | `evaluation/entropy_metrics.py`                   | not yet written                     |
-| `docs/agent_tasks.md`          | `evaluation/agent_tasks.py`                       | not yet written                     |
-| `docs/entropy_plots.md`        | `evaluation/entropy_plots.py`                     | not yet written                     |
-| `docs/mini_swe_agent_model.md` | `kvpress/mini_swe_agent_model.py`                 | not yet written                     |
-| `docs/replot_teacher_forced.md`| `evaluation/replot_teacher_forced.py`             | not yet written                     |
-| `docs/replot_sampled.md`       | `evaluation/replot_sampled.py`                    | not yet written                     |
-| `docs/agent_unroll.md`         | `evaluation/agent_unroll.py` (branch rollouts)    | written 2026-09-11                  |
-| `docs/agent_experiment.md`     | experimental design of the agent study (not code) | written 2026-09-11                  |
+| Doc                            | Covers                                                     | Status when this README was written |
+| :----------------------------- | :--------------------------------------------------------- | :---------------------------------- |
+| `docs/entropy_analysis.md`     | `evaluation/entropy/` pipeline: entry point + modules      | not yet written                     |
+| `docs/entropy_metrics.md`      | `evaluation/entropy/entropy_metrics.py`                    | not yet written                     |
+| `docs/agent_tasks.md`          | `evaluation/entropy/create_agentic_tasks.py`               | not yet written                     |
+| `docs/entropy_plots.md`        | `evaluation/entropy/entropy_plots.py`                      | not yet written                     |
+| `docs/mini_swe_agent_model.md` | `kvpress/mini_swe_agent_model.py`                          | not yet written                     |
+| `docs/replot_teacher_forced.md`| `evaluation/entropy/replot_teacher_forced.py`              | not yet written                     |
+| `docs/replot_sampled.md`       | `evaluation/entropy/replot_sampled.py`                     | not yet written                     |
+| `docs/agent_unroll.md`         | `evaluation/entropy/agent_unroll.py` (branch rollouts)     | written 2026-09-11                  |
+| `docs/agent_experiment.md`     | experimental design of the agent study (not code)          | written 2026-09-11                  |
 
-Files read for this pass: `evaluation/entropy_analysis.py` (all of it),
-`evaluation/entropy_metrics.py`, `evaluation/agent_tasks.py`, `evaluation/evaluate_registry.py`,
+Files read for this pass: `evaluation/entropy/entropy_analysis.py` (all of it),
+`evaluation/entropy/entropy_metrics.py`, `evaluation/entropy/create_agentic_tasks.py`, `evaluation/evaluate_registry.py`,
 `evaluation/benchmarks/agent/calculate_metrics.py`, `kvpress/presses/{base_press,scorer_press,
 streaming_llm_press,decoding_press,prefill_decoding_press,adakv_press,expected_attention_press}.py`,
 `kvpress/attention_patch.py`, `tests/test_sequence_kl.py`, `tests/test_shared_prefill.py`, and the
@@ -32,7 +32,7 @@ public surface of `entropy_plots.py` / `replot_*.py` (signatures only).
 
 ## 1. What one run is
 
-`main` in `evaluation/entropy_analysis.py` is a `fire.Fire` CLI: every keyword argument of
+`main` in `evaluation/entropy/entropy_analysis.py` is a `fire.Fire` CLI: every keyword argument of
 `main` is a `--flag`. One run = one model, one press, one task source, one regime, one
 eviction-timing mode, and a *sweep* over `--compression_ratios`. Inside the run, every task is
 scored under `full` attention (no press) and under `compressed@r` for each `r != 0.0` in the
@@ -134,7 +134,7 @@ order:
 
 1. `--context` **and** `--question` both set → one ad-hoc `Task(task_id="0")` (`main`,
    before `load_tasks` is called). `dataset_key = None`.
-2. `--trajectory_path` → `load_agent_tasks` (`agent_tasks.py`), one `Task` per assistant turn,
+2. `--trajectory_path` → `load_agent_tasks` (`create_agentic_tasks.py`), one `Task` per assistant turn,
    `Task.messages` set, `Task.answer` = the logged completion, `Task.answer_ids` = the logged
    `completion_ids` if the file is the `.jsonl` log (absent for `.traj.json`). `dataset_key = "agent"`.
 3. `--dataset_path` (`.jsonl` or CSV) → rows with `context`/`question`/`answer` columns.

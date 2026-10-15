@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 1993-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Checks of the offline Monte Carlo pool study (`evaluation/mc_pool_stats.py`) on synthetic draws."""
+"""Checks of the offline Monte Carlo pool study (`evaluation/entropy/mc_pool_stats.py`) on synthetic draws."""
 import math
 import sys
 from pathlib import Path
@@ -9,13 +9,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evaluation"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evaluation" / "entropy"))
 
 from mc_pool_stats import SE_GRID, pool_study  # noqa: E402
 
 
 def draws_frame(config_label: str, ratio: float, terms: dict[str, np.ndarray]) -> pd.DataFrame:
-    """Draws of one config in the layout `entropy_analysis.write_draws` saves."""
+    """Draws of one config in the layout `write_run_outputs.write_draws` saves."""
     kv_caching = "full" if config_label == "full" else "compressed"
     return pd.concat(
         [

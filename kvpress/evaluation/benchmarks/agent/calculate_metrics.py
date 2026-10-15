@@ -74,7 +74,7 @@ def score_turn(
     actually executed ("" for a turn rejected as a FormatError), so the score describes what
     the environment saw rather than the first fence in a reply mini threw away.
     """
-    from agent_tasks import split_completion
+    from create_agentic_tasks import split_completion
 
     parsed_action, reasoning = split_completion(predicted)
     if action is None:
@@ -92,7 +92,7 @@ def score_turn(
 
 def calculate_metrics(df) -> dict:
     """Mean of each score over the frame's rows (one row = one agent turn)."""
-    from agent_tasks import split_completion
+    from create_agentic_tasks import split_completion
 
     totals: Counter = Counter()
     for _, row in df.iterrows():

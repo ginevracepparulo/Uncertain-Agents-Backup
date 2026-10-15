@@ -16,9 +16,9 @@ from pathlib import Path
 import pytest
 import torch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evaluation"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evaluation" / "entropy"))
 
-from entropy_analysis import (  # noqa: E402
+from sampled_run import (  # noqa: E402
     run_sampled_task,
     score_sequences_under_press,
 )

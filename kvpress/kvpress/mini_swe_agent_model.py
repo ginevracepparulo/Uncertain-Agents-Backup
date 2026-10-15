@@ -36,11 +36,11 @@ so unattended runs need `-y`.
 
 Each turn is appended to `log_path` as one JSON line carrying the exact `messages`,
 `completion`, `completion_ids` and `prompt_length`. Replay either that file or the ordinary
-`.traj.json` through `evaluation/entropy_analysis.py --trajectory_path`, which turns each
+`.traj.json` through `evaluation/entropy/entropy_analysis.py --trajectory_path`, which turns each
 turn into one Task and runs the same full-vs-compressed analysis this project already runs
 for static QA -- except now over a live agent trajectory.
 
-The same log (or `.traj.json`) also feeds `evaluation/agent_unroll.py`, which branches a fresh
+The same log (or `.traj.json`) also feeds `evaluation/entropy/agent_unroll.py`, which branches a fresh
 agent off every recorded turn: it replays the earlier commands into a clean environment, decodes
 that one turn under the press, then lets the agent continue at full attention and checks whether
 the task still gets solved. Where entropy_analysis measures how far a compressed decision drifts,
@@ -98,7 +98,7 @@ from kvpress import (
 )
 
 # The presses vetted for this prefill + decode pattern, matching
-# evaluation/entropy_analysis.py's SUPPORTED_PRESSES so a live agent run and the replay
+# evaluation/entropy/entropy_analysis.py's SUPPORTED_PRESSES so a live agent run and the replay
 # analysis of its trajectory can use the same policy. Constructors rather than shared
 # instances: a press is stateful, and _build_press runs once per turn.
 PRESS_FACTORY = {
@@ -152,7 +152,7 @@ class KVPressLocalModelConfig:
 def _press_instance(press_name: str, ratio: float, n_sink: int):
     """A fresh press at `ratio`, with `n_sink` applied only where the press has it.
 
-    Mirrors entropy_analysis.py's `press_instance`, including resolving through a wrapper
+    Mirrors model_setup.py's `press_instance`, including resolving through a wrapper
     (`expected_attention` is an AdaKVPress around the real scorer, which proxies
     compression_ratio but not n_sink).
     """
@@ -185,7 +185,7 @@ class KVPressLocalModel:
             logger.info(f"Ignoring config keys not used by KVPressLocalModel: {sorted(ignored)}")
         self.config = KVPressLocalModelConfig(**{k: v for k, v in kwargs.items() if k in known_fields})
 
-        # Mirrors evaluation/entropy_analysis.py's `load_model_and_tokenizer`: "cuda" (the
+        # Mirrors evaluation/entropy/model_setup.py's `load_model_and_tokenizer`: "cuda" (the
         # default on a CUDA machine) or "auto" shards the decoder layers across every visible
         # GPU, a specific device ("cuda:1", "mps", "cpu") loads the whole model there.
         device = self.config.device
@@ -218,7 +218,7 @@ class KVPressLocalModel:
             Path(self.config.log_path).parent.mkdir(parents=True, exist_ok=True)
 
     def _build_press(self, prompt_length: int):
-        """Mirrors evaluation/entropy_analysis.py's `build_comp_press`, so a live agent run
+        """Mirrors evaluation/entropy/model_setup.py's `build_comp_press`, so a live agent run
         and the replay analysis of its trajectory evict on the same rule.
 
         ratio=0.0 always disables eviction entirely, at both prefill and decode: otherwise

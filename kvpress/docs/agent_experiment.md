@@ -80,7 +80,7 @@ Outputs:
 
 This is the **gold** trajectory: a _turn_ is one model call in it; turn _k_'s prompt is the transcript before it and its reference continuation is what the model emitted.
 
-### 4.2 Stage 2 — branch and unroll (`evaluation/agent_unroll.py`)
+### 4.2 Stage 2 — branch and unroll (`evaluation/entropy/agent_unroll.py`)
 
 For every turn _k_ and ratio _r_:
 
@@ -116,14 +116,14 @@ Per branch the outputs are the full transcript (`agent.traj.json`), the model lo
 - `KL_seq` — Monte-Carlo estimate of KL(p_full ‖ p_r) over full-attention draws re-scoredunder the compressed cache, bits/sequence;
 - all three also restricted to the **action span** and the **reasoning span**.
 
-**(c) Prompt retention** (`evaluation/agent_unroll_retention.py`): which prompt tokens the press kept. A `ScorerPress` keeps the top-`n_kept` keys in every layer and KV head, so retention is a per-token _fraction_ of (layer, head) pairs that kept it, aggregated per transcript message (system prompt, task, each earlier turns).
+**(c) Prompt retention** (`evaluation/entropy/agent_unroll_retention.py`): which prompt tokens the press kept. A `ScorerPress` keeps the top-`n_kept` keys in every layer and KV head, so retention is a per-token _fraction_ of (layer, head) pairs that kept it, aggregated per transcript message (system prompt, task, each earlier turns).
 
 ### 4.4 Stage 4 — aggregate and calibrate
 
 - `branches.csv` / `summary.csv`: per-ratio success rate, mean steps, action agreement, `reproduces_gold` rate, and `gold_success` (does the gold reference pass the test after replaying all its commands).
 - `entropy/summary.csv` etc.: per configuration, mean/std of `H_seq`, `confidence`, `KL_seq`, and **ECE with rollout success as the score** (`write_sampled_outputs` with `primary_score := success`) so the reliability diagram asks whether confidence at turn _k_ under ratio _r_ predicted whether that action solved the task.
 - `entropy/comparison.csv` pairs every compressed row with its full-attention row per turn (`IG_seq = H_comp − H_full`, `KL_seq`, `score_full` / `score_comp`).
-- `trajectories.html` (`evaluation/agent_unroll_viewer.py`): outcome grid by turn × ratio, every trajectory turn by turn with the branch turn highlighted, and the retention block.
+- `trajectories.html` (`evaluation/entropy/agent_unroll_viewer.py`): outcome grid by turn × ratio, every trajectory turn by turn with the branch turn highlighted, and the retention block.
 
 All tables share `task_id` (= turn index among usable turns) and `config_label` (`full`,`compressed@r`) with the entropy-analysis outputs, so a turn's token-level distortion from `entropy_analysis.py --trajectory_path` can be joined onto its rollout outcome.
 
@@ -210,15 +210,15 @@ mkdir -p $RUN/workdir && .venv/bin/mini -y --exit-immediately -c default.yaml -c
   -t "write a python file prime.py with a function is_prime(n)" -o $RUN/agent.traj.json
 
 # 2+3. branch, unroll, sampled entropy(§4.2–4.3; resumable)
-.venv/bin/python evaluation/agent_unroll.py --trajectory_path $RUN/agent_log.jsonl \
+.venv/bin/python evaluation/entropy/agent_unroll.py --trajectory_path $RUN/agent_log.jsonl \
   -c default.yaml -c mini_textbased.yaml -c model.model_class=kvpress.mini_swe_agent_model.KVPressLocalModel \
   -c model.model_name=$MODEL -c model.press_name=snapkv -c model.max_new_tokens=512 \
   --compression_ratios "[0.0, 0.25, 0.85]" --step_limit 3 --test_command "$TEST" \
   --n_mc_samples 16 --mc_batch_size 16 --entropy_max_new_tokens 256 -o $OUT
 
 # 3c+4. retention and the viewer
-.venv/bin/python evaluation/agent_unroll_retention.py -o $OUT
-.venv/bin/python evaluation/agent_unroll_viewer.py -o $OUT     # → $OUT/trajectories.html
+.venv/bin/python evaluation/entropy/agent_unroll_retention.py -o $OUT
+.venv/bin/python evaluation/entropy/agent_unroll_viewer.py -o $OUT     # → $OUT/trajectories.html
 ```
 
 Every script is idempotent on its output directory: rerunning adds only missing turns/ratios.
