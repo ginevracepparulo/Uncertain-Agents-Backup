@@ -1,0 +1,104 @@
+#!/bin/bash
+#SBATCH -A naiss2026-3-450-gpu
+#SBATCH -J multi_news_sampled_prefill_conv_merge
+#SBATCH -p gpu
+#SBATCH --gpus 1
+#SBATCH -t 00:30:00
+#SBATCH -o logs/%x_%j.out
+#SBATCH -e logs/%x_%j.err
+#SBATCH --mail-type=END,FAIL
+#SBATCH --mail-user=gmce@kth.se
+
+# Merges the per-example dirs written by multinews_sampled_prefill_convergence_array.sh and
+# runs only the aggregation (no model is loaded). Chain it after the array with
+#   sbatch --dependency=afterany:<array job id> multinews_sampled_prefill_convergence_merge.sh
+# afterany so it still merges whatever finished if some array tasks time out; rerun it any
+# time more shards complete.
+# The first argument picks which array's results to merge (default: convergence), e.g.
+#   sbatch --dependency=afterany:<id> multinews_sampled_prefill_convergence_merge.sh convergence_mc
+# for convergence_1gpu (_array_1.sh), convergence_ratio (_array_ratio.sh), convergence_mc (_array_mc.sh),
+# convergence_mc_ratio (_array_mc_ratio.sh).
+#
+# The Monte Carlo settings are read from the shards' own config.json (the exact args each array
+# task ran with), so the merge re-traces the pool with the grid the shards used:
+#   N_MC              --n_mc_samples as passed to the array (before any is_mc_nested=False pooling)
+#   CONVERGENCE_GRID  --convergence_grid, e.g. "[16, 32, 64]"; empty = the power-of-two default
+#   IS_MC_NESTED      --is_mc_nested, True or False
+#   RATIOS            --compression_ratios: the union over the shards, plus 0.0
+# All shards must agree on the first three (the merge stops otherwise). Any of them can be
+# overridden by exporting it, e.g.
+#   sbatch --export=ALL,N_MC=2046 multinews_sampled_prefill_convergence_merge.sh convergence_mc_ratio
+
+MODEL=unsloth/Llama-3.1-8B-Instruct
+MODELTAG=llama31_8b
+PRESS=snapkv
+DATASET=multi_news
+N_SAMPLES=20
+
+PROJ=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp
+
+ml GPU/Python/3.13.5-bare-gcc-2025b-eb        # <-- must match how you built the venv
+source "$PROJ/venvs/entropy/bin/activate"
+
+export HF_HOME="$PROJ/hf_cache"
+unset HF_HUB_OFFLINE HF_DATASETS_OFFLINE   # Hub stays online: datasets are streamed
+export KVPRESS_LOCAL_MODEL=1               # model + tokenizer load from $HF_HOME only
+
+cd "$PROJ/Caching"
+
+CONV=./results/entropy_analysis/$MODELTAG/longbench/$DATASET/$PRESS/sampled_prefill/${1:-convergence}
+OUT=$CONV/merged
+mkdir -p "$OUT"
+
+# Shard settings from their config.json files, printed as shell assignments.
+SHARD_SETTINGS=$(python - "$CONV" <<'EOF'
+import ast, glob, json, shlex, sys
+
+def as_list(value):
+    return ast.literal_eval(value) if isinstance(value, str) else value
+
+configs = sorted(glob.glob(f"{sys.argv[1]}/task_*/config.json"))
+if not configs:
+    sys.exit(f"no {sys.argv[1]}/task_*/config.json to read the shard settings from")
+settings, ratios = {}, {0.0}
+for path in configs:
+    args = json.load(open(path))["args"]
+    grid = args.get("convergence_grid")
+    shard = {
+        "N_MC": str(args["n_mc_samples"]),
+        "CONVERGENCE_GRID": "" if grid is None else json.dumps([int(n) for n in as_list(grid)]),
+        "IS_MC_NESTED": str(args.get("is_mc_nested", True)),
+    }
+    for key, value in shard.items():
+        if settings.setdefault(key, value) != value:
+            sys.exit(f"shards disagree on {key}: {settings[key]!r} vs {value!r} in {path}; export {key} to choose")
+    ratios.update(float(r) for r in as_list(args["compression_ratios"]))
+settings["RATIOS"] = json.dumps(sorted(ratios))
+for key, value in settings.items():
+    print(f"SHARD_{key}={shlex.quote(value)}")
+EOF
+) || exit 1
+eval "$SHARD_SETTINGS"
+N_MC=${N_MC:-$SHARD_N_MC}
+CONVERGENCE_GRID=${CONVERGENCE_GRID-$SHARD_CONVERGENCE_GRID}
+IS_MC_NESTED=${IS_MC_NESTED:-$SHARD_IS_MC_NESTED}
+RATIOS=${RATIOS:-$SHARD_RATIOS}
+echo "merge settings: N_MC=$N_MC CONVERGENCE_GRID=${CONVERGENCE_GRID:-<default>} IS_MC_NESTED=$IS_MC_NESTED RATIOS=$RATIOS"
+
+GRID_ARGS=()
+[[ -n "$CONVERGENCE_GRID" ]] && GRID_ARGS=(--convergence_grid "$CONVERGENCE_GRID")
+
+# same args as the array (minus --task_ids / --aggregate False / the shard flags): the dataset
+# args give the scorers each task's raw row, and the MC settings rebuild the shards' grid
+python src/run_experiment.py \
+    --merge_from "$CONV/task_*" \
+    --model "$MODEL" \
+    --press_name "$PRESS" \
+    --teacher_forcing False \
+    --dataset longbench --data_dir "$DATASET" --n_samples $N_SAMPLES \
+    --compression_ratios "$RATIOS" \
+    --n_mc_samples "$N_MC" \
+    "${GRID_ARGS[@]}" \
+    --is_mc_nested "$IS_MC_NESTED" \
+    --output_dir "$OUT" \
+    2>&1 | tee "$OUT/my_log.log"
