@@ -3,7 +3,7 @@
 #SBATCH -J multi_news_sampled_prefill_conv_mc_ratio
 #SBATCH -p gpu
 #SBATCH --gpus 1
-#SBATCH -t 03:00:00
+#SBATCH -t 01:00:00
 #SBATCH --array=0-159
 #SBATCH -o logs/%x_%A_%a.out
 #SBATCH -e logs/%x_%A_%a.err
