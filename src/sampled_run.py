@@ -4,7 +4,7 @@
 """
 The sampled regime's model passes and per-task loop: prefill once per config, draw Monte Carlo
 continuations, greedy-decode the answer, and re-score `full`'s draws under each compressed
-cache for the KL estimators. The estimators themselves live in `entropy_metrics`.
+cache for the KL estimators. The estimators themselves live in `entropy_metrics` and `sampled_metrics`.
 """
 
 import contextlib
@@ -19,22 +19,13 @@ import torch
 from transformers import DynamicCache, PreTrainedModel, PreTrainedTokenizer
 
 from agent.agent_utils import ContextTooLong, sampled_categories, sampled_span_masks, write_category_samples
+from convergence import DRAWS_COLUMNS, check_convergence_grid, default_convergence_grid
 from dataset.benchmark_tasks import Task
-from entropy_metrics import (
-    DRAWS_COLUMNS,
-    KL_nats,
-    SampledOutput,
-    build_KL_inputs,
-    check_convergence_grid,
-    default_convergence_grid,
-    entropy_nats,
-    pad_matrix_to,
-    pad_sequences_to,
-    sampled_config_metrics,
-)
+from entropy_metrics import KL_nats, SampledOutput, entropy_nats
 from mc_batching import mc_batch_size_for_context, run_chunks_with_backoff
 from model_setup import build_comp_press, build_prompt_ids
 from output.write_run_outputs import write_draws
+from sampled_metrics import build_KL_inputs, pad_matrix_to, pad_sequences_to, sampled_config_metrics
 from kvpress import AdaKVPress
 from kvpress.presses.base_press import BasePress
 
@@ -663,8 +654,8 @@ def process_task_sampled(
         aggregate `H_cat`/`KL_cat`. 
         - `convergence` is one row per (config, span, metric, N) with 
         `CONVERGENCE_COLUMNS` (empty when no grid value fits, i.e. n_mc_samples < 2).
-        - `draws` is the per-draw terms behind every metric of the `all` span, one row per
-        (config, metric, draw) with `DRAWS_COLUMNS` (see `draws_table`), for the offline
+        - `draws` is the per-draw terms behind every metric of every span, one row per
+        (config, [span,] metric, draw) with `DRAWS_COLUMNS` (see `draws_table`), for the offline
         Monte Carlo study (`write_draws`, `analytic_bootstrap.py`).
     """
     grid = convergence_grid if convergence_grid is not None else default_convergence_grid(n_mc_samples)

@@ -1,0 +1,28 @@
+task 0: merge run=lite_4039128 shard=0 n_mc=256
+=== instance astropy__astropy-12907 ===
+/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fuzzywuzzy/fuzz.py:11: UserWarning: Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning
+  warnings.warn('Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning')
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+2026-10-19 10:51:01,838 - INFO - Writing results to results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_0/astropy__astropy-12907/snapkv/sampled_prefill/entropy
+2026-10-19 10:51:01,841 - INFO - Loaded 6 agent turn(s) from results/agent_runs/qwen3_32b/lite_4039128/shard_0/astropy__astropy-12907/agent_log.jsonl (max_new_tokens=1729)
+2026-10-19 10:51:01,841 - INFO - Loaded 2 task(s)
+2026-10-19 10:51:03,112 - INFO - merge: pooled the MC shards of 2 task(s)
+2026-10-19 10:51:03,136 - INFO - merge: combined 16/16 shard(s) into results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_0/astropy__astropy-12907/snapkv/sampled_prefill/entropy
+2026-10-19 10:51:03,139 - INFO - Resuming: 2 task(s) already in records.csv, 0 remaining
+2026-10-19 10:51:03,192 - INFO - --- action tokens only (2 task(s)) ---
+2026-10-19 10:51:10,953 - INFO - --- reasoning tokens only (2 task(s)) ---
+2026-10-19 10:51:21,298 - INFO - Sampled summary (benchmark metrics, primary=action_f1):
+   config_label  n_tasks  accuracy      ece  H_seq_mean  confidence_mean  action_exact_match_mean  action_f1_mean  reasoning_exact_match_mean  reasoning_f1_mean
+           full        2  0.214286 0.357075  642.725683         0.571361                      0.0        0.214286                         0.0           0.529739
+compressed@0.25        2  0.357143 0.223624  559.471206         0.580767                      0.0        0.357143                         0.0           0.452778
+compressed@0.95        2  0.000000 0.538753 1839.930848         0.538753                      0.0        0.000000                         0.0           0.234969
+2026-10-19 10:51:21,302 - INFO - Sampled distortion vs full attention (bits/sequence):
+         IG_seq             KL_seq          KL_seq_se       
+           mean       std     mean      std      mean    std
+ratio                                                       
+0.25    -83.254   136.786  101.052   95.980     2.678  1.060
+0.95   1197.205  1466.864  603.360  114.861     8.037  0.435
+2026-10-19 10:51:21,302 - WARNING - ECE is being estimated from 2 tasks across 5 bins (~0.4 tasks/bin). Treat it as illustrative only -- a trustworthy reliability diagram needs on the order of 100-200 tasks.
+2026-10-19 10:51:24,619 - INFO - Saved per_config.csv, comparison.csv, summary and plots to results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_0/astropy__astropy-12907/snapkv/sampled_prefill/entropy
+no ./results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_0/astropy__astropy-12907/snapkv/sampled_prefill/unroll.csv yet (agent_unroll.sh not finished): skipping the by-outcome plots

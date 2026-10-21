@@ -15,14 +15,9 @@ import numpy as np
 import pandas as pd
 import torch
 
-from entropy_metrics import (
-    CONVERGENCE_COLUMNS,
-    SequenceEntropyEstimate,
-    convergence_table,
-    default_convergence_grid,
-    mean_estimate,
-    sequence_confidence,
-)
+from calibration import sequence_confidence
+from convergence import CONVERGENCE_COLUMNS, convergence_table, default_convergence_grid
+from entropy_metrics import SequenceEntropyEstimate, mean_estimate
 
 logger = logging.getLogger(__name__)
 
@@ -78,8 +73,10 @@ def merge_shard_outputs(
             shutil.copy2(sources[0], out_dir / "draws" / name)
             continue
         draws = pd.concat([pd.read_parquet(src) for src in sources], ignore_index=True)
-        draws = draws.drop_duplicates(subset=["task_id", "config_label", "metric", "draw"], keep="last")
-        draws.sort_values(["config_label", "metric", "draw"]).to_parquet(out_dir / "draws" / name, index=False)
+        # Agent turns carry one copy of every draw per span; those are not repeats.
+        span = ["span"] if "span" in draws.columns else []
+        draws = draws.drop_duplicates(subset=["task_id", "config_label", *span, "metric", "draw"], keep="last")
+        draws.sort_values(["config_label", *span, "metric", "draw"]).to_parquet(out_dir / "draws" / name, index=False)
 
     if "mc_shard" in records.columns:
         records, convergence = combine_mc_shards(records, convergence, out_dir / "draws", grid, is_mc_nested)
@@ -118,17 +115,34 @@ def combine_mc_shards(
     mean of the sub-batches', and `confidence` from those two. The greedy answer is deterministic,
     so it is the same in every sub-batch. The convergence trace is rebuilt from the stacked pool,
     sub-batch 0 first. Rows without an `mc_shard` (tasks that were not split) pass through.
+
+    Agent turns have one row per span (`all`/`reasoning`/`action`) and their draws a matching
+    `span` column, so each span is pooled on its own from its own per-draw terms. Only the
+    sequence metrics are pooled: `H_cat`/`KL_cat` stay sub-batch 0's, which is why
+    `run_experiment` refuses `--category_model` with `--n_mc_shards`.
     """
     sharded = records["mc_shard"].notna()
+    with_span = "span" in records.columns
+    keys = ["task_id", "config_label", *(["span"] if with_span else [])]
     out_rows, out_convergence = [records[~sharded].drop(columns=["mc_shard", "n_mc_shards"])], []
-    for (task_id, config_label), group in records[sharded].groupby(["task_id", "config_label"], sort=False):
+    for key, group in records[sharded].groupby(keys, sort=False):
+        task_id, config_label = key[0], key[1]
+        span = key[2] if with_span else None
+        label = f"{config_label}" + (f" span={span}" if with_span else "")
         group = group.sort_values("mc_shard")
         n_shards = int(group["n_mc_shards"].iloc[0])
         missing = sorted(set(range(n_shards)) - set(group["mc_shard"].astype(int)))
         if missing:
-            logger.warning(f"merge: task {task_id} {config_label} is missing MC shard(s) {missing}; pooling the rest")
+            logger.warning(f"merge: task {task_id} {label} is missing MC shard(s) {missing}; pooling the rest")
         draws = pd.read_parquet(draws_dir / f"task_{task_id}.parquet")
-        draws = draws[draws["config_label"] == config_label].sort_values("draw")
+        draws = draws[draws["config_label"] == config_label]
+        if with_span:
+            assert "span" in draws.columns, (
+                f"merge: task {task_id}'s records have spans but its draws do not; re-run the shards so "
+                "every span's per-draw terms are saved"
+            )
+            draws = draws[draws["span"] == span]
+        draws = draws.sort_values("draw")
         terms = {metric: torch.tensor(d["value"].to_numpy()) for metric, d in draws.groupby("metric")}
 
         row = group.iloc[0].drop(["mc_shard", "n_mc_shards"]).copy()
@@ -152,7 +166,10 @@ def combine_mc_shards(
             row["n_KL_samples"] = terms["KL_seq"].numel()
         out_rows.append(row.to_frame().T)
 
-        ids = {"task_id": task_id, "kv_caching": row["kv_caching"], "ratio": row["ratio"], "config_label": config_label}
+        ids = {
+            "task_id": task_id, "kv_caching": row["kv_caching"], "ratio": row["ratio"], "config_label": config_label,
+            **({"span": span} if with_span else {}),
+        }
         for metric, x in terms.items():
             table = convergence_table(
                 x, grid if grid is not None else default_convergence_grid(x.numel()), is_mc_nested

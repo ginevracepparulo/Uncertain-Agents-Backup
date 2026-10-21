@@ -45,7 +45,7 @@ entry point is `python src/run_experiment.py ...`, run from `Caching/`.
 | `src/output/read_write_convergence.py`   | convergence         | `read_convergence`, `write_convergence_outputs`                                                                                                                                                             |
 | `src/output/mc_shards.py`                | sharding            | `merge_shard_outputs`, `mc_shard_seed`, `combine_mc_shards`                                                                                                                                                 |
 | `src/agent/agent_utils.py`               | agent specifics     | `ContextTooLong`, `sampled_span_masks`, `sampled_categories`, `write_category_samples`, `AGENT_METRICS`, `make_category_classifier`                                                                         |
-| `src/entropy_metrics.py`                 | math (pre-existing) | estimators, convergence/draws tables, ECE; now also `sampled_config_metrics`, `build_KL_inputs`, `align_width`/`pad_*`                                                                                      |
+| `src/entropy_metrics.py`                 | math (pre-existing) | core sequence estimators; convergence/draws tables now in `convergence.py`, categorical estimates in `categorical_metrics.py`, confidence/ECE in `calibration.py`, `sampled_config_metrics`/`build_KL_inputs`/`align_width`/`pad_*` in `sampled_metrics.py`                                                                                      |
 
 The other `src/` folders: `dataset/create_agentic_tasks.py` (agent turns → `Task`s), `output/`
 also holds `entropy_plots.py` and the `replot_*.py` scripts, `agent/` holds `agent_unroll.py`, the
@@ -346,7 +346,7 @@ MC-shard runs also stamp `mc_shard`/`n_mc_shards` on the rows and offset draw in
 
 The split since 2026-10-14:
 - `process_task_sampled` only **runs passes**: prefill → KL scoring → sample → greedy.
-- Every estimator comes from two pure functions in `entropy_metrics`: `build_KL_inputs` and `sampled_config_metrics` (§4.7).
+- Every estimator comes from two pure functions in `sampled_metrics`: `build_KL_inputs` and `sampled_config_metrics` (§4.7).
 
 ### 4.1 Flow and conditioning
 

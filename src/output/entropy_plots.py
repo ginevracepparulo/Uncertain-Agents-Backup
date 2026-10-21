@@ -514,19 +514,20 @@ CONVERGENCE_PER_TASK_LABELS = {
 CONVERGENCE_ESTIMATE_STEM = "convergence_estimate_vs_N"
 
 
-# In the convergence figures the hue encodes the config -- one tab20 (dark, light) pair each:
-# full attention blue, the compressed configs orange, green, red, purple, ... in order of
-# appearance -- and the shade the estimator: naive dark, RB light. The estimator is also the line
-# style (naive solid, `<metric>_rb` dashed) and RB bands are hatched.
+# In the convergence figures every (config, estimator) curve has its own tab10 hue -- shades of
+# one hue were too hard to tell apart. Each config takes a consecutive (naive, RB) pair: full
+# attention blue / orange, the compressed configs green / red, purple / brown, ... in order of
+# appearance. The estimator is also the line style (naive solid, `<metric>_rb` dashed); in the
+# estimate figures the naive SE is a band and the RB SE error bars.
 CONVERGENCE_ESTIMATORS = (("", "-", ""), ("_rb", "--", " (RB)"))  # (metric suffix, linestyle, label suffix)
-_TAB20_PAIRS = tuple(zip(plt.get_cmap("tab20").colors[0::2], plt.get_cmap("tab20").colors[1::2]))
-CONVERGENCE_FULL_COLORS = _TAB20_PAIRS[0]
-CONVERGENCE_COMPRESSED_COLORS = _TAB20_PAIRS[1:]
+_TAB10_PAIRS = tuple(zip(plt.get_cmap("tab10").colors[0::2], plt.get_cmap("tab10").colors[1::2]))
+CONVERGENCE_FULL_COLORS = _TAB10_PAIRS[0]
+CONVERGENCE_COMPRESSED_COLORS = _TAB10_PAIRS[1:]
 
 
 def _convergence_colors(config_labels) -> dict[str, tuple[str, str]]:
-    """(naive, RB) colour pair per config: `full` blue, the compressed ones the next tab20 pairs
-    in order of appearance."""
+    """(naive, RB) colour pair per config: `full` blue / orange, the compressed ones the next
+    tab10 pairs in order of appearance (cycling after four)."""
     colors, compressed = {}, itertools.cycle(CONVERGENCE_COMPRESSED_COLORS)
     for label in dict.fromkeys(config_labels):
         colors[label] = CONVERGENCE_FULL_COLORS if label == "full" else next(compressed)
@@ -537,9 +538,9 @@ def _plot_convergence_panels(
     summary: pd.DataFrame, output_dir: Path, column: str, stem: str, ylabel: str, title: str, slope_guide: bool,
     xlabel: str = "N", panel_title: str = "{metric} ({unit})",
 ) -> None:
-    """One panel per metric of `column` against N on log-log axes: one hue per config (full blue), the
-    naive estimator dark and solid and its Rao-Blackwellized counterpart light and dashed
-    (see `CONVERGENCE_ESTIMATORS`). Non-positive values are dropped (the deviation is exactly 0 at
+    """One panel per metric of `column` against N on log-log axes: one hue per (config, estimator), the
+    naive estimator solid and its Rao-Blackwellized counterpart dashed (see
+    `CONVERGENCE_ESTIMATORS`). Non-positive values are dropped (the deviation is exactly 0 at
     N = N_max)."""
     present = set(summary["metric"])
     metrics = [(metric, unit) for metric, unit in CONVERGENCE_METRICS if metric in present or f"{metric}_rb" in present]
@@ -566,7 +567,7 @@ def _plot_convergence_panels(
             ns = np.array(sorted(summary["N"].unique()), dtype=float)
             ax.plot(ns, y0 * np.sqrt(n0 / ns), color="grey", linestyle=":", linewidth=1, label="slope -1/2")
         ax.set_xscale("log", base=2)
-        ax.set_yscale("log")
+        ax.set_yscale("log", base=2)
         ax.set_xlabel(xlabel)
         ax.set_ylabel(ylabel)
         ax.set_title(_fill(panel_title, metric=metric, unit=unit))
@@ -588,10 +589,11 @@ def _plot_convergence_estimate(
     traces: pd.DataFrame, output_dir: Path, stem: str, ylabel: str, title: str,
     xlabel: str = "N", panel_title: str = "{metric} ({unit})",
 ) -> None:
-    """One turn's raw estimate_N against N, one panel per metric: one hue per config,
-    naive dark and solid, RB light and dashed (as in `_plot_convergence_panels`), with a ±se_N band. The all-draws
-    estimate is the last point, at N_max, and a thin dotted horizontal line, so the trace can be
-    read as closing in on it. Linear y: the estimates are signed (a naive KL estimate can be < 0)."""
+    """One turn's raw estimate_N against N, one panel per metric: one hue per
+    (config, estimator), naive solid, RB dashed (as in `_plot_convergence_panels`), with ±se_N as a band for naive and
+    as error bars for RB. The all-draws
+    estimate is a thin dotted horizontal line, so the trace can be read as closing in on it.
+    Linear y: the estimates are signed (a naive KL estimate can be < 0)."""
     present = set(traces["metric"])
     metrics = [(metric, unit) for metric, unit in CONVERGENCE_METRICS if metric in present or f"{metric}_rb" in present]
     if not metrics:
@@ -604,15 +606,23 @@ def _plot_convergence_estimate(
             for config_label, curve in rows.groupby("config_label", sort=False):
                 curve = curve.sort_values("N")
                 color = colors[config_label][rb]
-                n_max, final = curve["N_max"].iloc[0], curve["final_estimate"].iloc[0]
-                ns = np.append(curve["N"].to_numpy(dtype=float), n_max)
-                estimates = np.append(curve["estimate"].to_numpy(dtype=float), final)
+                final = curve["final_estimate"].iloc[0]
                 se = curve["se"].to_numpy(dtype=float)
-                ax.plot(ns, estimates, marker="o", linestyle=linestyle, color=color, label=f"{config_label}{suffix}")
-                ax.fill_between(
-                    curve["N"], curve["estimate"] - se, curve["estimate"] + se, facecolor=color, alpha=0.18,
-                    hatch="///" if rb else None, edgecolor=color, linewidth=0,
-                )
+                if rb:
+                    # Error bars rather than a second band: two overlapping bands are hard to read.
+                    ax.errorbar(
+                        curve["N"], curve["estimate"], yerr=se, marker="o", linestyle=linestyle, color=color,
+                        capsize=4, label=f"{config_label}{suffix}",
+                    )
+                else:
+                    ax.plot(
+                        curve["N"], curve["estimate"], marker="o", linestyle=linestyle, color=color,
+                        label=f"{config_label}{suffix}",
+                    )
+                    ax.fill_between(
+                        curve["N"], curve["estimate"] - se, curve["estimate"] + se, facecolor=color, alpha=0.18,
+                        linewidth=0,
+                    )
                 ax.axhline(final, color=color, linestyle=":", linewidth=0.8, alpha=0.7)
         ax.set_xscale("log", base=2)
         ax.set_xlabel(xlabel)
@@ -676,7 +686,8 @@ def plot_convergence_estimate_mean(
 ) -> None:
     """
     `convergence_estimate_vs_N`: the per-turn estimate figure averaged over tasks -- at each
-    (metric, config, N) the mean of the tasks' estimate_N, ending at the mean all-draws estimate.
+    (metric, config, N) the mean of the tasks' estimate_N, with the mean all-draws estimate as a
+    dotted reference line.
     The band is the Monte Carlo SE of that mean, sqrt(sum se_N^2) / n_tasks (tasks are sampled
     independently), not the spread across tasks. Only (metric, config) pairs every task reached
     at every N are averaged, so each point is over the same tasks.
@@ -686,22 +697,42 @@ def plot_convergence_estimate_mean(
     if convergence.empty:
         return
     text = _labels("plot_convergence", CONVERGENCE_LABELS, labels)
+    mean, n_tasks = _mean_over_tasks(convergence, ("se",))
+    _plot_convergence_estimate(
+        mean, output_dir, CONVERGENCE_ESTIMATE_STEM, text["estimate_ylabel"],
+        _fill(text["estimate_title"], n_tasks=n_tasks), xlabel=text["xlabel"], panel_title=text["panel_title"],
+    )
+
+
+def _mean_over_tasks(convergence: pd.DataFrame, se_columns: tuple[str, ...]) -> tuple[pd.DataFrame, int]:
+    """
+    Per (metric, config, N) the mean over tasks of estimate_N and final_estimate, and for each of
+    `se_columns` the Monte Carlo SE of that mean, sqrt(sum se_N^2) / n_tasks. Only (metric,
+    config, N) cells every task reached are kept. Returns the frame and n_tasks.
+    """
     keys = ["metric", "config_label", "N"]
     n_tasks = convergence["task_id"].nunique()
     complete = convergence.groupby(keys)["task_id"].transform("nunique") == n_tasks
     mean = (
         convergence[complete]
-        .assign(se_sq=lambda df: df["se"] ** 2)
+        .assign(**{f"{c}_sq": (lambda df, c=c: df[c] ** 2) for c in se_columns})
         .groupby(keys, sort=False)
-        .agg(N_max=("N_max", "first"), estimate=("estimate", "mean"), se_sq=("se_sq", "sum"),
-             final_estimate=("final_estimate", "mean"))
+        .agg(N_max=("N_max", "first"), estimate=("estimate", "mean"), final_estimate=("final_estimate", "mean"),
+             **{f"{c}_sq": (f"{c}_sq", "sum") for c in se_columns})
         .reset_index()
     )
-    mean["se"] = np.sqrt(mean.pop("se_sq")) / n_tasks
-    _plot_convergence_estimate(
-        mean, output_dir, CONVERGENCE_ESTIMATE_STEM, text["estimate_ylabel"],
-        _fill(text["estimate_title"], n_tasks=n_tasks), xlabel=text["xlabel"], panel_title=text["panel_title"],
-    )
+    for c in se_columns:
+        mean[c] = np.sqrt(mean.pop(f"{c}_sq")) / n_tasks
+    return mean, n_tasks
+
+
+def _sorted_task_ids(convergence: pd.DataFrame) -> list:
+    """The task_ids of `convergence`, numeric ones first in numeric order."""
+    return sorted(convergence["task_id"].unique(), key=lambda t: (0, int(t)) if str(t).isdigit() else (1, str(t)))
+
+
+def _task_tag(task_id) -> str:
+    return f"{int(task_id):03d}" if str(task_id).isdigit() else str(task_id)
 
 
 CONVERGENCE_PER_TASK_DIR = "convergence_per_task"
@@ -715,7 +746,7 @@ def plot_convergence_per_task(
     traces rather than medians across tasks: `convergence_per_task/<stem>_task<id>.png`. Shows
     the single-task trace the median summary smooths over -- one task's se_N and its
     |estimate_N - estimate_N_max| for every config -- plus a third, `convergence_estimate_vs_N`:
-    the task's own H_seq / KL_seq estimate at each N with its ±SE band, ending at the N_max one.
+    the task's own H_seq / KL_seq estimate at each N with its ±SE band, against the N_max one.
 
     `labels` overrides `CONVERGENCE_PER_TASK_LABELS` (field `{task}`, the task_id).
     """
@@ -725,9 +756,8 @@ def plot_convergence_per_task(
     task_dir = output_dir / CONVERGENCE_PER_TASK_DIR
     task_dir.mkdir(parents=True, exist_ok=True)
     traces = convergence.assign(abs_deviation=(convergence["estimate"] - convergence["final_estimate"]).abs())
-    task_ids = sorted(traces["task_id"].unique(), key=lambda t: (0, int(t)) if str(t).isdigit() else (1, str(t)))
-    for task_id in task_ids:
-        tag = f"{int(task_id):03d}" if str(task_id).isdigit() else str(task_id)
+    for task_id in _sorted_task_ids(traces):
+        tag = _task_tag(task_id)
         task_traces = traces[traces["task_id"] == task_id]
         task_text = {key: _fill(value, task=task_id) for key, value in text.items()}
         _plot_convergence_pair(task_traces, task_dir, "se", "abs_deviation", f"_task{tag}", task_text)
@@ -735,6 +765,174 @@ def plot_convergence_per_task(
             task_traces, task_dir, f"{CONVERGENCE_ESTIMATE_STEM}_task{tag}", task_text["estimate_ylabel"],
             task_text["estimate_title"], xlabel=task_text["xlabel"], panel_title=task_text["panel_title"],
         )
+
+
+CONVERGENCE_SE_COMPARE_DIR = "convergence_se_compare"
+
+# Fields: `{config}` and `{estimator}` ("naive" / "RB") in every title, `{n_tasks}` in
+# `estimate_title`, `{task}` in the `task_*` ones; `panel_title` as in CONVERGENCE_LABELS.
+# `analytic` / `bootstrap` name the two SEs in the legend.
+CONVERGENCE_SE_COMPARE_LABELS = {
+    "xlabel": "N",
+    "panel_title": "{metric} ({unit})",
+    "analytic": "analytic SE",
+    "bootstrap": "bootstrap SE",
+    "se_ylabel": "median SE of estimate",
+    "se_title": "Analytic vs bootstrap SE: {config}, {estimator} (median over tasks)",
+    "estimate_ylabel": "mean estimate ± SE",
+    "estimate_title": "Estimate vs N: {config}, {estimator} (mean over {n_tasks} tasks)",
+    "task_se_ylabel": "SE of estimate",
+    "task_se_title": "Analytic vs bootstrap SE: {config}, {estimator} (task {task})",
+    "task_estimate_ylabel": "estimate ± SE",
+    "task_estimate_title": "Estimate vs N: {config}, {estimator} (task {task})",
+}
+
+# (colour, linestyle, marker, band hatch) of each SE in the comparison figures.
+CONVERGENCE_SE_STYLES = {
+    "analytic": ("black", "-", "o", None),
+    "bootstrap": ("tab:red", "--", "s", "///"),
+}
+
+
+def _file_tag(label: str) -> str:
+    """`label` made safe for a file name (`compressed@0.25` -> `compressed_0.25`)."""
+    return re.sub(r"[^\w.-]+", "_", str(label))
+
+
+def _finish_metric_figure(fig, axes, n_used: int, title: str, output_dir: Path, stem: str) -> None:
+    """Hide the unused panels, put one legend below them all, title and save."""
+    for ax in list(axes.flat)[n_used:]:
+        ax.set_visible(False)
+    legend = {}
+    for ax in axes.flat:
+        for handle, label in zip(*ax.get_legend_handles_labels()):
+            legend.setdefault(label, handle)
+    fig.legend(legend.values(), legend.keys(), loc="lower center", ncol=3, fontsize="small", frameon=False)
+    fig.suptitle(title)
+    fig.tight_layout(rect=(0, 0.15, 1, 1))
+    _save(fig, output_dir, stem)
+    plt.close(fig)
+
+
+def _plot_se_comparison(
+    frame: pd.DataFrame, output_dir: Path, stem: str, metric_suffix: str, se_columns: dict[str, str],
+    text: dict[str, str], ylabel: str, title: str,
+) -> None:
+    """One config and estimator (`metric_suffix`): per metric, the analytic and the bootstrap SE
+    against N on log-log axes, with the 1/sqrt(N) guide through the first analytic point."""
+    metrics = [(m, u) for m, u in CONVERGENCE_METRICS if f"{m}{metric_suffix}" in set(frame["metric"])]
+    if not metrics:
+        return
+    fig, axes = plt.subplots(1, len(metrics), figsize=FIGSIZE, squeeze=False)
+    for ax, (metric, unit) in zip(axes.flat, metrics):
+        rows = frame[frame["metric"] == f"{metric}{metric_suffix}"].sort_values("N")
+        anchor = None
+        for source, column in se_columns.items():
+            color, linestyle, marker, _ = CONVERGENCE_SE_STYLES[source]
+            curve = rows[rows[column] > 0]
+            if curve.empty:
+                continue
+            ax.plot(curve["N"], curve[column], marker=marker, linestyle=linestyle, color=color, label=text[source])
+            if anchor is None:
+                anchor = (curve["N"].iloc[0], curve[column].iloc[0])
+        if anchor is not None:
+            n0, y0 = anchor
+            ns = np.array(sorted(rows["N"].unique()), dtype=float)
+            ax.plot(ns, y0 * np.sqrt(n0 / ns), color="grey", linestyle=":", linewidth=1, label="slope -1/2")
+        ax.set_xscale("log", base=2)
+        ax.set_yscale("log")
+        ax.set_xlabel(text["xlabel"])
+        ax.set_ylabel(ylabel)
+        ax.set_title(_fill(text["panel_title"], metric=metric, unit=unit))
+    _finish_metric_figure(fig, axes, len(metrics), title, output_dir, stem)
+
+
+def _plot_estimate_se_comparison(
+    frame: pd.DataFrame, output_dir: Path, stem: str, metric_suffix: str, se_columns: dict[str, str],
+    text: dict[str, str], ylabel: str, title: str,
+) -> None:
+    """One config and estimator (`metric_suffix`): per metric, estimate_N against N with a ±SE
+    band for each of the analytic and the bootstrap SE (edges drawn, bootstrap hatched), and the
+    all-draws estimate as a dotted line."""
+    metrics = [(m, u) for m, u in CONVERGENCE_METRICS if f"{m}{metric_suffix}" in set(frame["metric"])]
+    if not metrics:
+        return
+    fig, axes = plt.subplots(1, len(metrics), figsize=FIGSIZE, squeeze=False)
+    for ax, (metric, unit) in zip(axes.flat, metrics):
+        curve = frame[frame["metric"] == f"{metric}{metric_suffix}"].sort_values("N")
+        ns, estimate = curve["N"].to_numpy(dtype=float), curve["estimate"].to_numpy(dtype=float)
+        ax.plot(ns, estimate, marker="o", color="0.3", label="estimate")
+        for source, column in se_columns.items():
+            color, linestyle, _, hatch = CONVERGENCE_SE_STYLES[source]
+            se = curve[column].to_numpy(dtype=float)
+            ax.fill_between(
+                ns, estimate - se, estimate + se, facecolor=color, alpha=0.12, hatch=hatch, edgecolor=color,
+                linewidth=0,
+            )
+            ax.plot(ns, estimate - se, color=color, linestyle=linestyle, linewidth=1, label=f"± {text[source]}")
+            ax.plot(ns, estimate + se, color=color, linestyle=linestyle, linewidth=1)
+        ax.axhline(curve["final_estimate"].iloc[0], color="0.3", linestyle=":", linewidth=0.8, label="all-draws estimate")
+        ax.set_xscale("log", base=2)
+        ax.set_xlabel(text["xlabel"])
+        ax.set_ylabel(ylabel)
+        ax.set_title(_fill(text["panel_title"], metric=metric, unit=unit))
+    _finish_metric_figure(fig, axes, len(metrics), title, output_dir, stem)
+
+
+def plot_convergence_se_comparison(
+    summary: pd.DataFrame, convergence: pd.DataFrame, output_dir: Path, labels: Optional[dict[str, str]] = None
+) -> None:
+    """
+    Analytic vs bootstrap SE, for traces that carry both (disjoint MC, `is_mc_nested=False`). One
+    figure per (config, naive / RB estimator), each overlaying the two SEs, under
+    `convergence_se_compare/`:
+
+    - `convergence_se_vs_N_<config>[_rb]`: median over tasks of the analytic `se` and of the
+      bootstrap `se_boot` (`summary`'s `se_median` / `se_boot_median`) against N.
+    - `convergence_estimate_vs_N_<config>[_rb]`: the mean estimate over tasks with a ±SE band
+      for each, the SE of the mean being sqrt(sum se_N^2) / n_tasks (as in
+      `plot_convergence_estimate_mean`).
+    - the same two per task, from its raw trace, under `convergence_per_task/` with a `_task<id>`
+      suffix.
+
+    `labels` overrides `CONVERGENCE_SE_COMPARE_LABELS`.
+    """
+    if convergence.empty or "se_boot" not in convergence.columns or convergence["se_boot"].isna().all():
+        return
+    text = _labels("plot_convergence_se_comparison", CONVERGENCE_SE_COMPARE_LABELS, labels)
+    compare_dir = output_dir / CONVERGENCE_SE_COMPARE_DIR
+    task_dir = compare_dir / CONVERGENCE_PER_TASK_DIR
+    task_dir.mkdir(parents=True, exist_ok=True)
+    median_columns = {"analytic": "se_median", "bootstrap": "se_boot_median"}
+    trace_columns = {"analytic": "se", "bootstrap": "se_boot"}
+    mean, n_tasks = _mean_over_tasks(convergence, tuple(trace_columns.values()))
+    task_ids = _sorted_task_ids(convergence)
+    for config_label in dict.fromkeys(convergence["config_label"]):
+        config_summary = summary[summary["config_label"] == config_label]
+        config_mean = mean[mean["config_label"] == config_label]
+        config_traces = convergence[convergence["config_label"] == config_label]
+        for metric_suffix, _, _ in CONVERGENCE_ESTIMATORS:
+            tag = f"_{_file_tag(config_label)}{metric_suffix}"
+            fields = {"config": config_label, "estimator": "RB" if metric_suffix else "naive", "n_tasks": n_tasks}
+            _plot_se_comparison(
+                config_summary, compare_dir, f"{CONVERGENCE_SE_STEM}{tag}", metric_suffix, median_columns, text,
+                text["se_ylabel"], _fill(text["se_title"], **fields),
+            )
+            _plot_estimate_se_comparison(
+                config_mean, compare_dir, f"{CONVERGENCE_ESTIMATE_STEM}{tag}", metric_suffix, trace_columns, text,
+                text["estimate_ylabel"], _fill(text["estimate_title"], **fields),
+            )
+            for task_id in task_ids:
+                task_traces = config_traces[config_traces["task_id"] == task_id]
+                task_tag = f"{tag}_task{_task_tag(task_id)}"
+                _plot_se_comparison(
+                    task_traces, task_dir, f"{CONVERGENCE_SE_STEM}{task_tag}", metric_suffix, trace_columns, text,
+                    text["task_se_ylabel"], _fill(text["task_se_title"], task=task_id, **fields),
+                )
+                _plot_estimate_se_comparison(
+                    task_traces, task_dir, f"{CONVERGENCE_ESTIMATE_STEM}{task_tag}", metric_suffix, trace_columns,
+                    text, text["task_estimate_ylabel"], _fill(text["task_estimate_title"], task=task_id, **fields),
+                )
 
 
 # Fields: `{n_tasks}` in `suptitle`; `{title}` and `{n_tasks}` in `standalone_title`, the title of

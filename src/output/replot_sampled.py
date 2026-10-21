@@ -46,7 +46,7 @@ sys.path.insert(0, str(SRC_DIR))
 sys.path.append(str(SRC_DIR.parent / "third_party" / "kvpress" / "evaluation"))
 
 from dataset.create_agentic_tasks import SPANS  # noqa: E402
-from entropy_metrics import compute_ece  # noqa: E402
+from calibration import compute_ece  # noqa: E402
 from output.entropy_plots import (  # noqa: E402
     plot_accuracy_vs_ratio,
     plot_distortion_traces,

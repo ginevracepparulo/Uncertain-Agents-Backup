@@ -429,6 +429,25 @@ def write_sampled_run_outputs(
             delta_ylabel="IG = Ĥ(Y|x)_comp - Ĥ(Y|x)_full (bits/sequence)",
             KL_ylabel="KL(p_full || p_comp) (bits/sequence)",
         )
+        # The `all` span's per-step traces, as write_sampled_outputs draws them for action/ and
+        # reasoning/: only an agent run (spans present) has task_id = trajectory step.
+        if spans_present and not comparison.empty:
+            plot_step_traces(
+                comparison, out_dir,
+                delta_column="IG_seq", KL_column="KL_seq",
+                delta_ylabel="IG = H(Y|x)_comp - H(Y|x)_full (bits/sequence)",
+                KL_ylabel="KL(p_full || p_comp) (bits/sequence)",
+                delta_se_column="IG_seq_se", KL_se_column="KL_seq_se",
+            )
+            plot_step_traces(
+                comparison, out_dir,
+                delta_column="IG_seq_rb", KL_column="KL_seq_rb",
+                delta_ylabel="IG_rb = H_rb_comp - H_rb_full (bits/sequence)",
+                KL_ylabel="KL_rb(p_full || p_comp) (bits/sequence)",
+                stem="distortion_vs_step_rb",
+                panel_stems=("information_gain_vs_step_rb", "KL_vs_step_rb"),
+                delta_se_column="IG_seq_rb_se", KL_se_column="KL_seq_rb_se",
+            )
     logger.info(f"Saved per_config.csv, comparison.csv, summary and plots to {out_dir}")
 
 

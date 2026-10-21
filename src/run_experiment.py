@@ -171,7 +171,7 @@ sys.path.append(str(SRC_DIR.parent / "third_party" / "kvpress" / "evaluation"))
 
 from agent.agent_utils import make_category_classifier  # noqa: E402
 from dataset.benchmark_tasks import Task, load_tasks, resolve_max_new_tokens  # noqa: E402
-from entropy_metrics import check_convergence_grid, default_convergence_grid  # noqa: E402
+from convergence import check_convergence_grid, default_convergence_grid  # noqa: E402
 from model_setup import SUPPORTED_PRESSES, load_model_and_tokenizer  # noqa: E402
 from output.entropy_plots import set_format  # noqa: E402
 from output.mc_shards import mc_shard_seed, mc_shard_sizes, merge_shard_outputs  # noqa: E402
@@ -199,6 +199,7 @@ def main(
     trajectory_path: Optional[str] = None,
     n_samples: int = 5,
     task_ids: Optional[str] = None,
+    turn_stride: int = 1,
     aggregate: bool = True,
     merge_from: Optional[str] = None,
     compression_ratios: str = "[0.0, 0.25, 0.5, 0.75]",
@@ -266,7 +267,8 @@ def main(
     `mc_shard` (0-based) only, with its own seed (`mc_shard_seed`), into its own `output_dir`.
     `merge_from` over those dirs pools the draws back into one `n_mc_samples`-draw estimate per
     config (`combine_mc_shards`); `convergence_grid` is still over the full pool and is applied
-    at the merge. QA tasks only: the agent spans and action categories are not pooled.
+    at the merge. Agent turns are pooled per span (`all`/`reasoning`/`action`); the action
+    categories are not pooled, so `category_model` can't be combined with `n_mc_shards`.
 
     `mc_score_batch_size` does the same for the KL scoring passes, which re-score `full`'s draws
     under each compressed cache (default: `mc_batch_size`).
@@ -285,7 +287,7 @@ def main(
     `convergence_grid` (sampled regime) is a JSON list of sample sizes N, e.g. "[2, 4, 8, 16]",
     for the convergence trace of every estimator: `n_mc_samples` is N_max, the draws actually
     taken, and each N recomputes the estimate and its standard error from the first N of them
-    (see `entropy_metrics.convergence_table`). Every N needs 2 <= N <= n_mc_samples; default is
+    (see `convergence.convergence_table`). Every N needs 2 <= N <= n_mc_samples; default is
     powers of two from 2 up to n_mc_samples. Per-task traces go to `convergence.csv`, the
     across-task medians to `convergence_summary.csv` and two figures.
 
@@ -324,6 +326,8 @@ def main(
     Accuracy comes from the `agent` scorer (action / reasoning x exact-match / token-F1),
     and `--ece_metric` picks which of its four scores drives calibration. Requires a
     text-based trajectory; see `create_agentic_tasks` for why toolcall ones are rejected.
+    `turn_stride` keeps every k-th usable turn (applied before `task_ids`), the same turns
+    `agent_unroll.py --turn_stride k` branches from, so its `unroll.csv` pairs with these records.
 
     `category_model` (sampled regime + agent trajectories only) turns on the categorical
     uncertainty axis: an LLM (called via `litellm` as `category_model`, e.g.
@@ -354,7 +358,10 @@ def main(
         n_mc_samples = n_pool
     if n_mc_shards > 1:
         assert mc_shard is not None and 0 <= mc_shard < n_mc_shards, f"--mc_shard must be in [0, {n_mc_shards})"
-        assert not teacher_forcing and trajectory_path is None, "--n_mc_shards is for the sampled regime on QA tasks"
+        assert not teacher_forcing, "--n_mc_shards is for the sampled regime"
+        # combine_mc_shards pools the sequence metrics only: H_cat/KL_cat would stay sub-batch 0's,
+        # under the pooled n_mc_samples, and categories.csv numbers every sub-batch's draws from 0.
+        assert category_model is None, "--category_model can't be split: H_cat/KL_cat aren't pooled across --n_mc_shards"
     torch.manual_seed(seed if n_mc_shards == 1 else mc_shard_seed(seed, mc_shard))
     # Validated up front: the plots are the last thing this writes, and an unsupported format
     # should not surface after the GPU work is already done.
@@ -386,6 +393,10 @@ def main(
         tasks = [Task(task_id="0", context=context, question=question, answer=answer)]
     else:
         tasks = load_tasks(dataset, data_dir, dataset_split, dataset_path, n_samples, trajectory_path)
+    if trajectory_path is not None and turn_stride > 1:
+        # Same indexing as agent_unroll's `load_agent_branches(...)[::turn_stride]`, so the
+        # task_ids here are the branch turns of its unroll.csv.
+        tasks = tasks[::turn_stride]
     if task_ids is not None:
         keep = {str(t) for t in (json.loads(task_ids) if isinstance(task_ids, str) else task_ids)}
         missing = keep - {task.task_id for task in tasks}

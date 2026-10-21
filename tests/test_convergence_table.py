@@ -4,8 +4,9 @@ import pandas as pd
 import pytest
 import torch
 
-from entropy_metrics import check_convergence_grid, convergence_table, default_convergence_grid
-from output.mc_shards import combine_mc_shards, mc_shard_sizes
+from convergence import check_convergence_grid, convergence_table, default_convergence_grid, draws_table
+from entropy_metrics import mean_estimate
+from output.mc_shards import combine_mc_shards, mc_shard_sizes, merge_shard_outputs
 
 
 def test_nested_uses_first_N():
@@ -27,6 +28,30 @@ def test_disjoint_uses_consecutive_blocks():
     )
     assert (table["N_max"] == 112).all()
     assert table["final_estimate"].tolist() == pytest.approx([55.5] * 3)
+
+
+def test_nested_has_no_bootstrap():
+    table = convergence_table(torch.arange(64, dtype=torch.float64), [4, 16, 64])
+    assert table[["se_boot", "ci_lo", "ci_hi"]].isna().all().all()
+
+
+def test_disjoint_bootstrap_se_and_ci():
+    x = torch.tensor(np.random.default_rng(5).normal(3.0, 2.0, size=2046))
+    grid = default_convergence_grid(1024)
+    table = convergence_table(x, grid, nested=False)
+    # B=1000 resamples: the bootstrap SE tracks the analytic s/sqrt(N) to within its own noise.
+    big = table[table["N"] >= 64]
+    assert (big["se_boot"] / big["se"]).between(0.7, 1.3).all()
+    assert (table["ci_lo"] < table["estimate"]).all() and (table["estimate"] < table["ci_hi"]).all()
+    # Seeded by N: rerunning (as the merge does) reproduces it exactly.
+    again = convergence_table(x, grid, nested=False)
+    assert table["se_boot"].tolist() == again["se_boot"].tolist()
+
+
+def test_disjoint_bootstrap_of_a_constant_block_is_zero():
+    table = convergence_table(torch.full((48,), 2.5, dtype=torch.float64), [16, 32], nested=False)
+    assert table["se_boot"].tolist() == [0.0, 0.0]
+    assert table["ci_lo"].tolist() == pytest.approx([2.5, 2.5])
 
 
 def test_disjoint_skips_blocks_past_the_pool():
@@ -81,4 +106,75 @@ def test_merged_mc_shards_match_one_run(tmp_path, n_shards):
     assert merged["N"].tolist() == grid
     assert merged["estimate"].tolist() == pytest.approx(expected["estimate"].tolist())
     assert merged["se"].tolist() == pytest.approx(expected["se"].tolist())
+    assert merged["se_boot"].tolist() == pytest.approx(expected["se_boot"].tolist())
     assert (merged["N_max"] == values.size).all()
+
+
+SPANS = ("all", "reasoning", "action")
+SPAN_IDS = {"task_id": "0", "kv_caching": "compressed", "ratio": 0.5, "config_label": "compressed@0.5"}
+
+
+def span_shard(values_by_span: dict, n_shards: int, k: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """MC sub-batch k of an agent turn: one records row per span and every span's KL_seq draws,
+    numbered globally from the sub-batch's offset, as `run_sampled_tasks` writes them."""
+    n_total = len(next(iter(values_by_span.values())))
+    sizes = mc_shard_sizes(n_total, n_shards)
+    start = sum(sizes[:k])
+    records, draws = [], []
+    for span, values in values_by_span.items():
+        block = values[start:start + sizes[k]]
+        records.append({**SPAN_IDS, "span": span, "mc_shard": k, "n_mc_shards": n_shards,
+                        "n_mc_samples": sizes[k], "mean_length": 10.0, "KL_seq": block.mean(), "KL_seq_se": 0.0})
+        frame = draws_table(torch.tensor(block), {**SPAN_IDS, "span": span, "metric": "KL_seq"})
+        draws.append(frame.assign(draw=frame["draw"] + start))
+    return pd.DataFrame(records), pd.concat(draws, ignore_index=True)
+
+
+def test_draws_table_keeps_span_only_when_given():
+    terms = torch.tensor([1.0, 2.0])
+    assert "span" not in draws_table(terms, {**SPAN_IDS, "metric": "H_seq"}).columns
+    with_span = draws_table(terms, {**SPAN_IDS, "span": "action", "metric": "H_seq"})
+    assert list(with_span.columns).index("span") == list(with_span.columns).index("config_label") + 1
+    assert (with_span["span"] == "action").all()
+
+
+@pytest.mark.parametrize("n_shards", [2, 3])
+def test_merged_mc_shards_pool_each_span(tmp_path, n_shards):
+    rng = np.random.default_rng(5)
+    # Different means per span, so pooling across spans would show.
+    values_by_span = {span: rng.normal(loc=i, size=64) for i, span in enumerate(SPANS)}
+    shard_dirs = []
+    for k in range(n_shards):
+        records, draws = span_shard(values_by_span, n_shards, k)
+        d = tmp_path / f"mc{k}"
+        (d / "draws").mkdir(parents=True)
+        records.to_csv(d / "records.csv", index=False)
+        draws.to_parquet(d / "draws" / "task_0.parquet", index=False)
+        shard_dirs.append(d)
+
+    out = tmp_path / "merged"
+    out.mkdir()
+    merge_shard_outputs(shard_dirs, out, grid=[16, 32, 64])
+    merged = pd.read_csv(out / "records.csv", dtype={"task_id": str})
+    assert sorted(merged["span"]) == sorted(SPANS)
+    for span, values in values_by_span.items():
+        row = merged[merged["span"] == span].iloc[0]
+        expected = mean_estimate(torch.tensor(values))
+        assert row["n_mc_samples"] == values.size
+        assert row["KL_seq"] == pytest.approx(expected.value)
+        assert row["KL_seq_se"] == pytest.approx(expected.se)
+    # every span's draws survive the de-duplication, and the convergence rows keep their span
+    pooled = pd.read_parquet(out / "draws" / "task_0.parquet")
+    assert len(pooled) == 64 * len(SPANS)
+    convergence = pd.read_csv(out / "convergence.csv")
+    assert sorted(convergence["span"].unique()) == sorted(SPANS)
+    assert (convergence["N_max"] == 64).all()
+
+
+def test_merged_mc_shards_refuse_spanless_draws(tmp_path):
+    values = np.random.default_rng(1).normal(size=8)
+    records, draws = span_shard({"all": values}, 1, 0)
+    (tmp_path / "draws").mkdir()
+    draws.drop(columns="span").to_parquet(tmp_path / "draws" / "task_0.parquet", index=False)
+    with pytest.raises(AssertionError, match="draws do not"):
+        combine_mc_shards(records, pd.DataFrame(), tmp_path / "draws", [4, 8])

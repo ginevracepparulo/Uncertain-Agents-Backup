@@ -1,0 +1,95 @@
+task 4 -> instances [4:5] on n113
+memory.used [MiB]
+5 MiB
+minisweagent: INFO: Results will be saved to                                    
+results/agent_runs/qwen3.6-27B/lite_4035263/shard_4                             
+Logging to 'results/agent_runs/qwen3.6-27B/lite_4035263/shard_4/minisweagent.log'
+minisweagent: INFO: Loading dataset                                             
+/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/data/verified_arm64_v
+5, split test...                                                                
+minisweagent: INFO: Instance slice: 420 -> 1 instances                          
+minisweagent: INFO: Running on 1 instances...                                   
+minisweagent: INFO: Building agent config from specs:                           
+['swebench_backticks.yaml', 'hpc.yaml',                                         
+'model.model_class=mini_swe_agent_model.KVPressLocalModel',                     
+'model.model_name=Qwen/Qwen3.6-27B', 'model.press_name=snapkv',                 
+'model.compression_ratio=0.0', 'model.do_sample=true', 'model.temperature=0.6', 
+'model.top_p=1.0', 'model.device=cuda',                                         
+'model.log_path=./results/agent_runs/qwen3.6-27B/lite_4035263/shard_4/agent_log.
+jsonl', 'agent.step_limit=60', 'agent.cost_limit=0']                            
+minisweagent: ERROR: Error processing instance astropy__astropy-13453:          
+'Qwen3_5DecoderLayer' object has no attribute 'self_attn'                       
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/third_party/
+mini-swe-agent/src/minisweagent/run/benchmarks/swebench.py", line 154, in       
+process_instance                                                                
+    info = agent.run(task)                                                      
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/third_party/
+mini-swe-agent/src/minisweagent/agents/default.py", line 96, in run             
+    return self.loop()                                                          
+           ~~~~~~~~~^^                                                          
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/third_party/
+mini-swe-agent/src/minisweagent/agents/default.py", line 102, in loop           
+    self.step()                                                                 
+    ~~~~~~~~~^^                                                                 
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/third_party/
+mini-swe-agent/src/minisweagent/run/benchmarks/utils/common.py", line 17, in    
+step                                                                            
+    return super().step()                                                       
+           ~~~~~~~~~~~~^^                                                       
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/third_party/
+mini-swe-agent/src/minisweagent/agents/default.py", line 130, in step           
+    return self.execute_actions(self.query())                                   
+                                ~~~~~~~~~~^^                                    
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/third_party/
+mini-swe-agent/src/minisweagent/agents/default.py", line 151, in query          
+    message = self.model.query(self.messages)                                   
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/mini_swe
+_agent_model.py", line 337, in query                                            
+    completion_text, completion_ids, prompt_length, cache_seq_length,           
+finish_reason = self._generate(messages)                                        
+                                                                                
+      ~~~~~~~~~~~~~~^^^^^^^^^^                                                  
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/torch/utils/_contextlib.py", line 124, in                
+decorate_context                                                                
+    return func(*args, **kwargs)                                                
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/mini_swe
+_agent_model.py", line 281, in _generate                                        
+    with press(self.model):                                                     
+         ~~~~~^^^^^^^^^^^^                                                      
+  File                                                                          
+"/software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14.3.0
+/lib/python3.13/contextlib.py", line 141, in __enter__                          
+    return next(self.gen)                                                       
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/third_party/
+kvpress/kvpress/presses/base_press.py", line 196, in __call__                   
+    layer.self_attn.rotary_emb = language_model.rotary_emb                      
+    ^^^^^^^^^^^^^^^                                                             
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/torch/nn/modules/module.py", line 1967, in __getattr__   
+    raise AttributeError(                                                       
+        f"'{type(self).__name__}' object has no attribute '{name}'"             
+    )                                                                           
+AttributeError: 'Qwen3_5DecoderLayer' object has no attribute 'self_attn'       
+minisweagent: INFO: Saved trajectory to                                         
+'results/agent_runs/qwen3.6-27B/lite_4035263/shard_4/astropy__astropy-13453/astr
+opy__astropy-13453.traj.json'                                                   
+  Overall Progress ($0.00) ━━━━━━━━━━━━━━━━━━━━━━━ 1/1 100% 0:05:37 eta: 0:00:00
+┏━━━━━━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Exit Status    ┃ Count ┃ Most recent instances                               ┃
+┡━━━━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ AttributeError │     1 │ astropy__astropy-13453                              │
+└────────────────┴───────┴─────────────────────────────────────────────────────┘1 instances, 1 empty
+  EMPTY: astropy__astropy-13453

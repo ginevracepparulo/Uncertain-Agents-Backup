@@ -1,0 +1,50 @@
+task 20: merge run=lite_4039128 shard=20 n_mc=16
+=== instance django__django-10914 ===
+/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fuzzywuzzy/fuzz.py:11: UserWarning: Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning
+  warnings.warn('Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning')
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+2026-10-19 03:40:35,657 - INFO - Writing results to results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_20/django__django-10914/snapkv/sampled_prefill/entropy
+2026-10-19 03:40:35,660 - INFO - Loaded 4 agent turn(s) from results/agent_runs/qwen3_32b/lite_4039128/shard_20/django__django-10914/agent_log.jsonl (max_new_tokens=921)
+2026-10-19 03:40:35,660 - INFO - Loaded 1 task(s)
+2026-10-19 03:40:35,927 - INFO - merge: pooled the MC shards of 1 task(s)
+2026-10-19 03:40:35,951 - INFO - merge: combined 2/2 shard(s) into results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_20/django__django-10914/snapkv/sampled_prefill/entropy
+2026-10-19 03:40:35,952 - INFO - Resuming: 1 task(s) already in records.csv, 0 remaining
+2026-10-19 03:40:35,975 - INFO - --- action tokens only (1 task(s)) ---
+2026-10-19 03:40:42,645 - INFO - --- reasoning tokens only (1 task(s)) ---
+2026-10-19 03:40:51,160 - INFO - Sampled summary (benchmark metrics, primary=action_f1):
+   config_label  n_tasks  accuracy      ece  H_seq_mean  confidence_mean  action_exact_match_mean  action_f1_mean  reasoning_exact_match_mean  reasoning_f1_mean
+           full        1      0.75 0.215605  907.015729         0.534395                      0.0            0.75                         0.0           0.661140
+compressed@0.25        1      0.00 0.548790  984.055420         0.548790                      0.0            0.00                         0.0           0.352071
+compressed@0.95        1      0.00 0.541224 3142.136330         0.541224                      0.0            0.00                         0.0           0.306122
+2026-10-19 03:40:51,163 - INFO - Sampled distortion vs full attention (bits/sequence):
+         IG_seq       KL_seq     KL_seq_se    
+           mean std     mean std      mean std
+ratio                                         
+0.25     77.040 NaN  167.202 NaN    14.404 NaN
+0.95   2235.121 NaN  632.176 NaN    30.867 NaN
+2026-10-19 03:40:51,164 - WARNING - ECE is being estimated from 1 tasks across 5 bins (~0.2 tasks/bin). Treat it as illustrative only -- a trustworthy reliability diagram needs on the order of 100-200 tasks.
+2026-10-19 03:40:54,104 - INFO - Saved per_config.csv, comparison.csv, summary and plots to results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_20/django__django-10914/snapkv/sampled_prefill/entropy
+/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fuzzywuzzy/fuzz.py:11: UserWarning: Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning
+  warnings.warn('Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning')
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+2026-10-19 03:41:17,440 INFO dataset.create_agentic_tasks: Loaded 4 agent turn(s) from results/agent_runs/qwen3_32b/lite_4039128/shard_20/django__django-10914/agent_log.jsonl (max_new_tokens=921)
+2026-10-19 03:41:17,467 INFO output.write_run_outputs: --- action tokens only (1 task(s)) ---
+2026-10-19 03:41:23,795 INFO output.write_run_outputs: --- reasoning tokens only (1 task(s)) ---
+2026-10-19 03:41:32,241 INFO output.write_run_outputs: Sampled summary (benchmark metrics, primary=action_f1):
+   config_label  n_tasks  accuracy      ece  H_seq_mean  confidence_mean  action_exact_match_mean  action_f1_mean  reasoning_exact_match_mean  reasoning_f1_mean
+           full        1      0.75 0.215605  907.015729         0.534395                      0.0            0.75                         0.0           0.661140
+compressed@0.25        1      0.00 0.548790  984.055420         0.548790                      0.0            0.00                         0.0           0.352071
+compressed@0.95        1      0.00 0.541224 3142.136330         0.541224                      0.0            0.00                         0.0           0.306122
+2026-10-19 03:41:32,244 INFO output.write_run_outputs: Sampled distortion vs full attention (bits/sequence):
+         IG_seq       KL_seq     KL_seq_se    
+           mean std     mean std      mean std
+ratio                                         
+0.25     77.040 NaN  167.202 NaN    14.404 NaN
+0.95   2235.121 NaN  632.176 NaN    30.867 NaN
+2026-10-19 03:41:32,244 WARNING output.write_run_outputs: ECE is being estimated from 1 tasks across 5 bins (~0.2 tasks/bin). Treat it as illustrative only -- a trustworthy reliability diagram needs on the order of 100-200 tasks.
+2026-10-19 03:41:36,350 INFO output.write_run_outputs: Saved per_config.csv, comparison.csv, summary and plots to results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_20/django__django-10914/snapkv/sampled_prefill/entropy
+2026-10-19 03:41:41,256 INFO agent.agent_unroll: entropy plots scored by tests_passed -> results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_20/django__django-10914/snapkv/sampled_prefill/entropy/by_tests_passed
+2026-10-19 03:41:45,945 INFO agent.agent_unroll: entropy plots scored by resolved -> results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_20/django__django-10914/snapkv/sampled_prefill/entropy/by_resolved
+2026-10-19 03:41:45,946 INFO __main__: entropy outputs paired with results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_20/django__django-10914/snapkv/sampled_prefill/unroll.csv -> results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_20/django__django-10914/snapkv/sampled_prefill/entropy

@@ -1,0 +1,29 @@
+task 13 -> instances [13:14] on n469
+memory.used [MiB]
+8 MiB
+minisweagent: INFO: Results will be saved to                                    
+results/agent_runs/qwen3_32b/lite_4037402/shard_13                              
+Logging to 'results/agent_runs/qwen3_32b/lite_4037402/shard_13/minisweagent.log'
+minisweagent: INFO: Loading dataset                                             
+/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/data/verified_arm64_v
+5, split test...                                                                
+minisweagent: INFO: Instance slice: 420 -> 1 instances                          
+minisweagent: INFO: Running on 1 instances...                                   
+minisweagent: INFO: Building agent config from specs:                           
+['swebench_backticks.yaml', 'hpc.yaml',                                         
+'model.model_class=mini_swe_agent_model.KVPressLocalModel',                     
+'model.model_name=Qwen/Qwen3-32B', 'model.press_name=snapkv',                   
+'model.compression_ratio=0.0', 'model.do_sample=true', 'model.temperature=0.6', 
+'model.top_p=1.0', 'model.device=cuda',                                         
+'model.log_path=./results/agent_runs/qwen3_32b/lite_4037402/shard_13/agent_log.j
+sonl', 'agent.step_limit=60', 'agent.cost_limit=0']                             
+minisweagent: INFO: Saved trajectory to                                         
+'results/agent_runs/qwen3_32b/lite_4037402/shard_13/astropy__astropy-14539/astro
+py__astropy-14539.traj.json'                                                    
+  Overall Progress ($0.00) ━━━━━━━━━━━━━━━━━━━━━━━ 1/1 100% 0:11:53 eta: 0:00:00
+┏━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Exit Status         ┃ Count ┃ Most recent instances                          ┃
+┡━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ RepeatedFormatError │     1 │ astropy__astropy-14539                         │
+└─────────────────────┴───────┴────────────────────────────────────────────────┘1 instances, 1 empty
+  EMPTY: astropy__astropy-14539

@@ -155,6 +155,9 @@ def _turns_from_jsonl(path: Path) -> list[dict]:
                 "completion": record.get("completion", ""),
                 "completion_ids": record.get("completion_ids"),
                 "prompt_length": record.get("prompt_length"),
+                # The model call this turn was: counts every query, empty or rejected ones
+                # included, exactly as mini's `n_calls` does against `step_limit`.
+                "turn_index": record["turn"],
             }
         )
     return turns
@@ -289,6 +292,7 @@ def load_agent_branches(trajectory_path: str, n_samples: Optional[int] = None) -
                 "completion": turn["completion"],
                 "completion_ids": turn.get("completion_ids"),
                 "prompt_length": turn.get("prompt_length"),
+                "turn_index": turn.get("turn_index"),
                 "gold_action": action,
                 "gold_reasoning": reasoning,
                 "replay_commands": gold_commands(turn["raw_messages"]),

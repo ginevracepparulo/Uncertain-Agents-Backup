@@ -94,9 +94,10 @@ from benchmarks.agent.calculate_metrics import score_turn  # noqa: E402
 from agent.action_classifier import load_cache, make_classifier, save_cache  # noqa: E402
 from agent.action_taxonomy import Taxonomy  # noqa: E402
 from agent.agent_utils import write_category_samples  # noqa: E402
-from agent.unroll_grading import make_grader, plot_success_by_turn, test_outcome  # noqa: E402
+from agent.unroll_grading import make_grader, test_outcome  # noqa: E402
 from dataset.benchmark_tasks import Task  # noqa: E402
-from entropy_metrics import check_convergence_grid, default_convergence_grid  # noqa: E402
+from convergence import check_convergence_grid, default_convergence_grid  # noqa: E402
+from output.agent_plots import plot_success_by_turn, plot_tests_status_by_turn  # noqa: E402
 from output.entropy_plots import set_format  # noqa: E402
 from output.read_write_convergence import read_convergence  # noqa: E402
 from output.write_run_outputs import load_sampled_records, plot_scored_outputs, write_draws, write_sampled_run_outputs  # noqa: E402
@@ -170,17 +171,31 @@ def replay(env, commands: list[str], gold_outputs: list[str]) -> int:
     return sum(out != gold for out, gold in zip(outputs, gold_outputs))
 
 
-def run_test(env, test_command: str, grader: Optional[Callable[[str], bool]] = None) -> dict:
+def branch_dir_for(output_dir: Path, task_id: str, ratio: float) -> Path:
+    return output_dir / "branches" / f"turn{int(task_id):03d}_ratio{ratio}"
+
+
+def read_tests_status(run_dir: Path) -> Optional[dict]:
+    """The SWE-bench report `run_test` saved in `run_dir`; None for a run graded before reports
+    were saved, or never graded."""
+    path = run_dir / "tests_status.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def run_test(
+    env, test_command: str, grader: Optional[Callable[[str], dict]] = None, tests_status_path: Optional[Path] = None,
+) -> dict:
     """The command's raw `output`/`returncode`, plus `test_exit_code`, `tests_passed`, `resolved`
     and `success` from `unroll_grading.test_outcome` -- the raw returncode of a SWE-bench eval
-    script is its trailing `git checkout`'s, not the tests'."""
+    script is its trailing `git checkout`'s, not the tests'. A graded run's SWE-bench report goes
+    to `tests_status_path`."""
     result = env.execute({"command": test_command})
-    return {**result, **test_outcome(result["output"], result["returncode"], grader)}
+    return {**result, **test_outcome(result["output"], result["returncode"], grader, tests_status_path)}
 
 
 def gold_baseline(
     branches: list[dict], env_config: dict, out_dir: Path, test_command: str,
-    grader: Optional[Callable[[str], bool]] = None,
+    grader: Optional[Callable[[str], dict]] = None,
 ) -> dict:
     """Does the recorded trajectory itself pass the test? Replays every command of the last
     usable turn's prefix plus that turn's own action, then runs the check."""
@@ -196,7 +211,7 @@ def gold_baseline(
     mismatches = 0
     with suppress(Submitted):  # the recorded run's own submit command ends the replay
         mismatches = replay(env, commands, last["gold_outputs"])
-    test = run_test(env, test_command, grader)
+    test = run_test(env, test_command, grader, out_dir / "gold" / "tests_status.json")
     if hasattr(env, "cleanup"):
         env.cleanup()
     return {
@@ -209,9 +224,37 @@ def gold_baseline(
     }
 
 
+def recorded_step_limit(trajectory_path: str) -> int:
+    """`agent.step_limit` of the run that recorded `trajectory_path`, read off the `.traj.json`
+    mini saves beside the JSONL log (`info.config.agent.step_limit`); the log itself has no config."""
+    path = Path(trajectory_path)
+    candidates = [path] if path.suffix == ".json" else sorted(path.parent.glob("*.traj.json"))
+    if len(candidates) != 1:
+        raise ValueError(
+            f"expected one .traj.json beside {path} to read the recorded step_limit from, found "
+            f"{[c.name for c in candidates]}; pass --step_limit instead"
+        )
+    limit = json.loads(candidates[0].read_text())["info"]["config"]["agent"].get("step_limit", 0)
+    if limit <= 0:
+        raise ValueError(f"{candidates[0]} ran without a step_limit, so there is no budget to subtract from; pass --step_limit")
+    return limit
+
+
+def branch_step_limit(branch: dict, recorded_limit: int) -> int:
+    """What the recorded run had left at this turn: a branch out at model call k of a run capped
+    at L gets L - k calls, the branch turn included, so its total matches the recording's."""
+    if branch["turn_index"] is None:
+        raise ValueError("a per-branch step_limit needs the .jsonl log: a .traj.json does not record model-call numbers")
+    remaining = recorded_limit - branch["turn_index"]
+    # mini reads step_limit <= 0 as *no* limit, so a non-positive budget must not get through.
+    if remaining <= 0:
+        raise ValueError(f"task {branch['task_id']} is model call {branch['turn_index']}, at or past the recorded step_limit {recorded_limit}")
+    return remaining
+
+
 def run_branch(
     branch: dict, ratio: float, model, agent_config: dict, env_config: dict, branch_dir: Path,
-    task: str, test_command: str, grader: Optional[Callable[[str], bool]] = None,
+    task: str, test_command: str, grader: Optional[Callable[[str], dict]] = None,
 ) -> dict:
     start = time.time()
     branch_dir.mkdir(parents=True, exist_ok=True)
@@ -233,7 +276,7 @@ def run_branch(
             f"recording logged {branch['prompt_length']}; the chat template rendered a prompt the "
             "agent never ran on, so nothing downstream would describe the recorded turn"
         )
-    test = run_test(env, test_command, grader)
+    test = run_test(env, test_command, grader, branch_dir / "tests_status.json")
     # The branch turn as the harness recorded it: an assistant message carrying the executed
     # command, or a user-role FormatError reply meaning nothing ran. Scored on that, not on the
     # first fence of the text -- see `create_agentic_tasks.executed_action`.
@@ -260,6 +303,7 @@ def run_branch(
         "cache_seq_length": turn["cache_seq_length"],
         "finish_reason": turn["finish_reason"],
         "replay_mismatches": replay_mismatches,
+        "step_limit": agent_config.get("step_limit", 0),
         "n_steps": agent.n_calls,
         "exit_status": result.get("exit_status", ""),
         "submission": result.get("submission", ""),
@@ -437,8 +481,14 @@ def main(
 
     config = recursive_merge(*[get_config_from_spec(spec) for spec in config_spec])
     agent_config = {k: v for k, v in config.get("agent", {}).items() if k not in ("agent_class", "output_path")}
+    # A fixed --step_limit gives every branch the same budget; without it each branch gets what
+    # the recording had left at its turn
+    recorded_limit = None
     if step_limit is not None:
         agent_config["step_limit"] = step_limit
+    else:
+        recorded_limit = recorded_step_limit(trajectory_path)
+        logger.info(f"recorded step_limit={recorded_limit}: each branch gets {recorded_limit} - its turn")
     env_config = config.get("environment", {})
     run_task = task or config.get("run", {}).get("task", "")
 
@@ -490,11 +540,14 @@ def main(
         classify_fn = make_classifier(taxonomy, category_model, category_cache)
 
     for i, branch in enumerate(branches):
+        branch_config = agent_config
+        if recorded_limit is not None:
+            branch_config = {**agent_config, "step_limit": branch_step_limit(branch, recorded_limit)}
         for ratio in ratios:
             if (branch["task_id"], ratio) in done:
                 continue
-            branch_dir = output_dir / "branches" / f"turn{int(branch['task_id']):03d}_ratio{ratio}"
-            row = run_branch(branch, ratio, model, agent_config, env_config, branch_dir, run_task, test_command, grader)
+            branch_dir = branch_dir_for(output_dir, branch["task_id"], ratio)
+            row = run_branch(branch, ratio, model, branch_config, env_config, branch_dir, run_task, test_command, grader)
             logger.info(
                 f"task {row['task_id']} {row['config_label']}: tests_passed={row['tests_passed']} resolved={row['resolved']} "
                 f"exit={row['exit_status']} steps={row['n_steps']} action_f1={row['action_f1']:.2f} "
@@ -534,7 +587,16 @@ def main(
     summary = summarize(unroll, gold)
     summary.to_csv(output_dir / "summary.csv", index=False)
     logger.info("\n" + summary.to_string(index=False))
-    plot_success_by_turn(unroll, gold, output_dir, instance_id or Path(trajectory_path).parent.name, fig_format)
+    plot_title = instance_id or Path(trajectory_path).parent.name
+    plot_success_by_turn(unroll, gold, output_dir, plot_title, fig_format)
+    if grader is not None:
+        reports = {
+            (task_id, ratio): read_tests_status(branch_dir_for(output_dir, task_id, ratio))
+            for task_id, ratio in zip(unroll["task_id"], unroll["ratio"])
+        }
+        plot_tests_status_by_turn(
+            unroll, reports, read_tests_status(output_dir / "gold"), output_dir, plot_title, fig_format,
+        )
     if n_mc_samples > 0:
         write_entropy_outputs(
             entropy_dir, unroll, {t.task_id: t.raw for t in tasks}, ece_metric, n_ece_bins, ece_bin_strategy,

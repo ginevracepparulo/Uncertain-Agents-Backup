@@ -1,0 +1,275 @@
+# SPDX-FileCopyrightText: Copyright (c) 1993-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+"""
+Every sampled-regime number for one (task, config), assembled from the estimators in
+`entropy_metrics`, `convergence`, `categorical_metrics` and `calibration`.
+
+This is the estimator half of `sampled_run.process_task_sampled`: no model, only tensors the
+sampling and re-scoring passes already produced. It also owns the padding helpers that line
+those passes' per-step matrices up to a common width.
+"""
+
+import logging
+from typing import Optional
+
+import pandas as pd
+import torch
+
+from calibration import sequence_confidence
+from categorical_metrics import (
+    CategoricalEntropyEstimate,
+    CategoricalKLEstimate,
+    categorical_entropy_estimate,
+    categorical_KL_estimate,
+)
+from convergence import CONVERGENCE_COLUMNS, convergence_table, draws_table
+from entropy_metrics import (
+    KL_rb_terms,
+    KL_terms,
+    SampledOutput,
+    SequenceKLEstimate,
+    entropy_rb_terms,
+    sequence_entropy_estimate,
+    sequence_entropy_rb_estimate,
+    sequence_KL_estimate,
+    sequence_KL_rb_estimate,
+    surprisal_terms,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def align_width(*tensors: torch.Tensor) -> list[torch.Tensor]:
+    """Pad a set of (rows, T) tensors to a common width so they can be combined
+    elementwise.
+
+    The per-step matrices reaching `sequence_KL_estimate` are produced by different
+    passes -- sampling, and a re-scoring pass that trims each chunk to its own longest row -- so they
+    can disagree on T even though they describe the same sequences.
+    """
+    width = max(t.shape[1] for t in tensors)
+    return [
+        pad_matrix_to(t, width) if t.dtype.is_floating_point else pad_sequences_to(t, width)
+        for t in tensors
+    ]
+
+
+def pad_sequences_to(sequences: torch.Tensor, width: int) -> torch.Tensor:
+    """
+    Right-pad a (rows, T) token-id block out to `width` columns.
+
+    Chunks stop as soon as *their own* rows have all emitted EOS, so different chunks
+    come back with different T. Padding is safe because every consumer masks columns
+    at or beyond a row's `lengths[i]`: the padded ids are fed to the model during
+    re-scoring but never contribute to any log-probability, and rows are
+    independent so they cannot disturb each other.
+    """
+    if sequences.shape[1] >= width:
+        return sequences
+    pad = torch.zeros(
+        sequences.shape[0], width - sequences.shape[1], dtype=sequences.dtype, device=sequences.device
+    )
+    return torch.cat([sequences, pad], dim=1)
+
+
+def pad_matrix_to(matrix: torch.Tensor, width: int) -> torch.Tensor:
+    """
+    Right-pad a (rows, T) float block to `width` columns with zeros.
+
+    The float counterpart of `pad_sequences_to`, for the per-step log-probability
+    matrices. Zero is the correct pad here rather than merely a safe one: these are
+    only ever summed over positions, and the padded columns lie past every row's own
+    length, so a zero contributes exactly nothing to any total.
+    """
+    if matrix.shape[1] >= width:
+        return matrix
+    pad = torch.zeros(matrix.shape[0], width - matrix.shape[1], dtype=matrix.dtype, device=matrix.device)
+    return torch.cat([matrix, pad], dim=1)
+
+
+def build_KL_inputs(
+    full_sampled: SampledOutput,
+    comp_steps: torch.Tensor,
+    step_KL: Optional[torch.Tensor],
+    span_masks: Optional[dict[str, torch.Tensor]] = None,
+    label: str = "",
+) -> dict[str, dict]:
+    """
+    What the KL estimators need for `full`'s draws re-scored under one compressed config, per
+    span: `{"all" | span: {"logp_full", "logp_comp", "step_KL"}}`.
+
+    args:
+        full_sampled: `full`'s sampling pass, whose draws y^(i) ~ p_full were re-scored
+        comp_steps: (n_samples, T') per-step log p_comp(y_t|x, y_<t) of those draws, nats
+        step_KL: (n_samples, T') per-step KL of the whole next-token distributions, nats, or
+        None where `supports_KL_rb` rules the Rao-Blackwellized KL out
+        span_masks: span name -> (n_samples, T) boolean mask over `full`'s draws; None for QA
+        label: names the task and ratio in the negative-KL warning
+    outputs:
+        per span, `logp_full`/`logp_comp` (n_samples,) nats summed over the span's positions and
+        `step_KL` (n_samples, T) nats restricted to them (or None). `all` uses `full`'s own
+        sequence surprisal, so its numbers are exactly the unsplit ones.
+
+    The scoring passes trim each chunk to its own longest row, so everything is first padded to
+    a common width (zero pads sum to nothing). The `all` naive KL is checked here once: KL >= 0
+    by definition, so a negative estimate flags a variance-dominated run.
+    """
+    span_masks = span_masks or {}
+    # The scoring passes trim to the longest row; line everything up with
+    # the sampling pass.
+    named = {"comp": comp_steps, "full": full_sampled.step_logp}
+    if step_KL is not None:
+        named["KL"] = step_KL
+    named.update({f"span:{span}": m for span, m in span_masks.items()})
+    aligned = dict(zip(named, align_width(*named.values())))
+    step_KL = aligned.get("KL")
+
+    KL_inputs_by_span = {
+        "all": {
+            "logp_full": -full_sampled.surprisal,
+            "logp_comp": aligned["comp"].sum(dim=1),
+            "step_KL": step_KL,
+        }
+    }
+    for span in span_masks:
+        m = aligned[f"span:{span}"]
+        KL_inputs_by_span[span] = {
+            "logp_full": (aligned["full"] * m).sum(dim=1),
+            "logp_comp": (aligned["comp"] * m).sum(dim=1),
+            "step_KL": step_KL * m if step_KL is not None else None,
+        }
+    KL_all = sequence_KL_estimate(KL_inputs_by_span["all"]["logp_full"], KL_inputs_by_span["all"]["logp_comp"])
+    if KL_all.KL < 0:
+        logger.warning(
+            f"{label}: KL_seq={KL_all.KL:.3f} bits < 0 at "
+            f"N={KL_all.n_samples} (se={KL_all.se:.3f}). KL is non-negative by "
+            "definition, so this estimate is variance-dominated -- do not trust its magnitude."
+        )
+    return KL_inputs_by_span
+
+
+def sampled_config_metrics(
+    sampled: SampledOutput,
+    ids: dict,
+    grid: list[int],
+    greedy_length: int,
+    gold: str,
+    predicted_answer: str,
+    span_masks: Optional[dict[str, torch.Tensor]] = None,
+    KL_inputs_by_span: Optional[dict[str, dict]] = None,
+    categories: Optional[list[str]] = None,
+    full_categories: Optional[list[str]] = None,
+    nested: bool = True,
+) -> tuple[list[dict], list[pd.DataFrame], list[pd.DataFrame]]:
+    """
+    Every sampled-regime number for one (task, config), from tensors its passes already
+    produced. No model: this is the estimator half of `sampled_run.process_task_sampled`.
+
+    args:
+        sampled: the config's own sampling pass
+        ids: `task_id`, `kv_caching`, `ratio`, `config_label`, in that order (they lead every
+        row, convergence row and draws row)
+        grid: convergence grid, see `convergence_table`
+        greedy_length/gold/predicted_answer: the greedy pass's answer, carried onto the rows
+        span_masks: span name -> (n_samples, T) mask over the config's own draws; None for a QA
+        task, whose rows then carry no `span` column at all
+        KL_inputs_by_span: `build_KL_inputs` of `full`'s draws under this config; None for `full`
+        categories: one action category per draw, or None when not categorizing
+        full_categories: `full`'s categories, for `KL_cat`; None for `full` itself
+        nested: nested (True) or disjoint (False) convergence samples, see `convergence_table`
+    outputs:
+        `(rows, convergence_frames, draws_frames)`: one row per span (`all` first), the
+        convergence trace of every metric per span, and the per-draw terms of every span.
+
+    Per span, the estimators are `H_seq`/`H_seq_rb` from the config's own draws and, given
+    `KL_inputs_by_span`, `KL_seq`/`KL_seq_rb` from `full`'s draws. `all` reproduces the unsplit
+    numbers exactly (mask=None takes the original path); the spans re-sum the same draws over a
+    subset of positions. Categories are a property of the whole draw (the tool call), not a
+    token span, so only the `all` row carries `H_cat`/`KL_cat`.
+    """
+    with_span = span_masks is not None
+    span_masks = span_masks or {}
+    # Every draw of the sampling pass is one row, so this is the run's n_mc_samples.
+    n_mc_samples = int(sampled.surprisal.shape[0])
+
+    H_cat_estimate: Optional[CategoricalEntropyEstimate] = None
+    KL_cat_estimate: Optional[CategoricalKLEstimate] = None
+    if categories is not None:
+        H_cat_estimate = categorical_entropy_estimate(categories)
+        if full_categories is not None:
+            KL_cat_estimate = categorical_KL_estimate(full_categories, categories)
+
+    def KL_field(est: Optional[SequenceKLEstimate], field: str) -> float:
+        return getattr(est, field) if est is not None else float("nan")
+
+    rows_out, convergence_frames, draws_frames = [], [], []
+    for span in ("all", *span_masks):
+        mask = span_masks.get(span)
+        estimate = sequence_entropy_estimate(sampled, mask)
+        H_rb_estimate = sequence_entropy_rb_estimate(sampled, mask)
+        H_seq_terms, _ = surprisal_terms(sampled, mask)
+        H_seq_rb_terms, _ = entropy_rb_terms(sampled, mask)
+        # One per-draw term per metric.
+        metric_terms = {
+            "H_seq": H_seq_terms,
+            "H_seq_rb": H_seq_rb_terms,
+        }
+        KL_estimate: Optional[SequenceKLEstimate] = None
+        KL_rb_estimate: Optional[SequenceKLEstimate] = None
+        KL_inputs = (KL_inputs_by_span or {}).get(span)
+        if KL_inputs is not None:
+            KL_estimate = sequence_KL_estimate(KL_inputs["logp_full"], KL_inputs["logp_comp"])
+            metric_terms["KL_seq"] = KL_terms(KL_inputs["logp_full"], KL_inputs["logp_comp"])
+            if KL_inputs["step_KL"] is not None:
+                KL_rb_estimate = sequence_KL_rb_estimate(KL_inputs["step_KL"])
+                metric_terms["KL_seq_rb"] = KL_rb_terms(KL_inputs["step_KL"])
+
+        span_ids = {**ids, **({"span": span} if with_span else {})}
+        for name, terms in metric_terms.items():
+            table = convergence_table(terms, grid, nested)
+            if not table.empty:
+                convergence_frames.append(
+                    table.assign(**span_ids, metric=name)[[*span_ids, "metric", *CONVERGENCE_COLUMNS]]
+                )
+        # Every span's terms, so an MC-sharded agent run can pool reasoning/action too
+        # (`combine_mc_shards`); a QA run has only `all` and no `span` column.
+        draws_frames.extend(draws_table(terms, {**span_ids, "metric": name}) for name, terms in metric_terms.items())
+
+        row = {
+            "regime": "sampled",
+            # Agent runs only, so a QA per_config.csv keeps exactly the columns
+            # it had before spans existed and the replot scripts see no change.
+            **({"span": span} if with_span else {}),
+            "task_id": ids["task_id"],
+            "kv_caching": ids["kv_caching"],
+            "ratio": ids["ratio"],
+            "config_label": ids["config_label"],
+            "n_mc_samples": n_mc_samples,
+            "H_seq": estimate.H_hat,
+            "H_seq_se": estimate.se,
+            "varentropy_seq": estimate.varentropy,
+            "H_seq_rb": H_rb_estimate.H_hat,
+            "H_seq_rb_se": H_rb_estimate.se,
+            "mean_length": estimate.mean_length,
+            "confidence": sequence_confidence(estimate),
+            "greedy_length": greedy_length,
+            "cache_seq_length": estimate.cache_seq_length,
+            "KL_seq": KL_field(KL_estimate, "KL"),
+            "KL_seq_se": KL_field(KL_estimate, "se"),
+            "n_KL_samples": KL_estimate.n_samples if KL_estimate is not None else 0,
+            "KL_seq_rb": KL_field(KL_rb_estimate, "KL"),
+            "KL_seq_rb_se": KL_field(KL_rb_estimate, "se"),
+            "gold": gold,
+            "predicted_answer": predicted_answer,
+        }
+        if categories is not None:
+            # Category is a whole-tool-call quantity: only the unsplit `all` row
+            # carries it, matching the docstring's "not a token span" note above.
+            row["H_cat"] = H_cat_estimate.H_hat if span == "all" else float("nan")
+            row["n_categories_seen"] = H_cat_estimate.n_categories_seen if span == "all" else 0
+            row["KL_cat"] = (
+                KL_cat_estimate.KL if span == "all" and KL_cat_estimate is not None else float("nan")
+            )
+        rows_out.append(row)
+    return rows_out, convergence_frames, draws_frames

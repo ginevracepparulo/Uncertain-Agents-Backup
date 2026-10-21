@@ -1,0 +1,121 @@
+task 5 -> instances [5:6] on n552
+memory.used [MiB]
+3 MiB
+minisweagent: INFO: Results will be saved to                                    
+results/agent_runs/muse-30B/lite_4036546/shard_5                                
+Logging to 'results/agent_runs/muse-30B/lite_4036546/shard_5/minisweagent.log'
+minisweagent: INFO: Loading dataset                                             
+/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/data/verified_arm64_v
+5, split test...                                                                
+minisweagent: INFO: Instance slice: 420 -> 1 instances                          
+minisweagent: INFO: Running on 1 instances...                                   
+minisweagent: INFO: Building agent config from specs:                           
+['swebench_backticks.yaml', 'hpc.yaml',                                         
+'model.model_class=mini_swe_agent_model.KVPressLocalModel',                     
+'model.model_name=meta-models/Muse-Glimmer-30B', 'model.press_name=snapkv',     
+'model.compression_ratio=0.0', 'model.do_sample=true', 'model.temperature=0.6', 
+'model.top_p=1.0', 'model.device=cuda',                                         
+'model.log_path=./results/agent_runs/muse-30B/lite_4036546/shard_5/agent_log.jso
+nl', 'agent.step_limit=60', 'agent.cost_limit=0']                               
+minisweagent: ERROR: Error in future for instance astropy__astropy-13579: The   
+checkpoint you are trying to load has model type `muse_glimmer` but Transformers
+does not recognize this architecture. This could be because of an issue with the
+checkpoint, or because your version of Transformers is out of date.             
+                                                                                
+You can update Transformers with the command `pip install --upgrade             
+transformers`. If this does not work, and the checkpoint is very new, then there
+may not be a release version that supports this model yet. In this case, you can
+get the most up-to-date code by installing Transformers from source with the    
+command `pip install git+https://github.com/huggingface/transformers.git`       
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/models/auto/configuration_auto.py", line    
+1431, in from_pretrained                                                        
+    config_class = CONFIG_MAPPING[config_dict["model_type"]]                    
+                   ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^                    
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/models/auto/configuration_auto.py", line    
+1134, in __getitem__                                                            
+    raise KeyError(key)                                                         
+KeyError: 'muse_glimmer'                                                        
+                                                                                
+During handling of the above exception, another exception occurred:             
+                                                                                
+Traceback (most recent call last):                                              
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/third_party/
+mini-swe-agent/src/minisweagent/run/benchmarks/swebench.py", line 248, in       
+process_futures                                                                 
+    future.result()                                                             
+    ~~~~~~~~~~~~~^^                                                             
+  File                                                                          
+"/software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14.3.0
+/lib/python3.13/concurrent/futures/_base.py", line 449, in result               
+    return self.__get_result()                                                  
+           ~~~~~~~~~~~~~~~~~^^                                                  
+  File                                                                          
+"/software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14.3.0
+/lib/python3.13/concurrent/futures/_base.py", line 401, in __get_result         
+    raise self._exception                                                       
+  File                                                                          
+"/software/sse2/el9_gh200/easybuild/prefix/software/Python/3.13.5-GCCcore-14.3.0
+/lib/python3.13/concurrent/futures/thread.py", line 59, in run                  
+    result = self.fn(*self.args, **self.kwargs)                                 
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/third_party/
+mini-swe-agent/src/minisweagent/run/benchmarks/swebench.py", line 134, in       
+process_instance                                                                
+    model = get_model(config=config.get("model", {}))                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/third_party/
+mini-swe-agent/src/minisweagent/models/__init__.py", line 62, in get_model      
+    return model_class(**config)                                                
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/mini_swe
+_agent_model.py", line 203, in __init__                                         
+    self.model = AutoModelForCausalLM.from_pretrained(                          
+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^                          
+        self.config.model_name, torch_dtype=torch.bfloat16, device_map="auto",  
+local_files_only=local                                                          
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^                                                           
+    )                                                                           
+    ^                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/models/auto/auto_factory.py", line 319, in  
+from_pretrained                                                                 
+    config, kwargs = AutoConfig.from_pretrained(                                
+                     ~~~~~~~~~~~~~~~~~~~~~~~~~~^                                
+        pretrained_model_name_or_path,                                          
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^                                          
+    ...<4 lines>...                                                             
+        **kwargs,                                                               
+        ^^^^^^^^^                                                               
+    )                                                                           
+    ^                                                                           
+  File                                                                          
+"/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/py
+thon3.13/site-packages/transformers/models/auto/configuration_auto.py", line    
+1433, in from_pretrained                                                        
+    raise ValueError(                                                           
+    ...<8 lines>...                                                             
+    )                                                                           
+ValueError: The checkpoint you are trying to load has model type `muse_glimmer` 
+but Transformers does not recognize this architecture. This could be because of 
+an issue with the checkpoint, or because your version of Transformers is out of 
+date.                                                                           
+                                                                                
+You can update Transformers with the command `pip install --upgrade             
+transformers`. If this does not work, and the checkpoint is very new, then there
+may not be a release version that supports this model yet. In this case, you can
+get the most up-to-date code by installing Transformers from source with the    
+command `pip install git+https://github.com/huggingface/transformers.git`       
+  Overall Progress ($0.00) ━━━━━━━━━━━━━━━━━━━━━━━ 1/1 100% 0:00:07 eta: 0:00:00
+┏━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Exit Status         ┃ Count ┃ Most recent instances                          ┃
+┡━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ Uncaught ValueError │     1 │ astropy__astropy-13579                         │
+└─────────────────────┴───────┴────────────────────────────────────────────────┘

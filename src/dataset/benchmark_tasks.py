@@ -127,7 +127,7 @@ def load_tasks(
 # Generation budget used when neither --max_new_tokens nor a dataset `max_new_tokens`
 # column is available: ad-hoc --context/--question tasks, local --dataset_path files,
 # and any benchmark whose HF push omits the column.
-DEFAULT_MAX_NEW_TOKENS = 64
+DEFAULT_MAX_NEW_TOKENS = 256
 
 
 def _column_max_new_tokens(task: Task) -> Optional[int]:

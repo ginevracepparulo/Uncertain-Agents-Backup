@@ -175,7 +175,7 @@ def pool_study(
     draws: pd.DataFrame, seed: int = 0, tol: Optional[float] = None, n_bootstrap: int = N_BOOTSTRAP
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
-    `(pool, se, stability)` frames for every task in `draws` (`entropy_metrics.DRAWS_COLUMNS`
+    `(pool, se, stability)` frames for every task in `draws` (`convergence.DRAWS_COLUMNS`
     plus `run_dir`, which tells apart runs that reuse task ids, e.g. turn numbers of different
     agent instances). Columns are described in the module docstring.
     """
@@ -193,14 +193,19 @@ def pool_study(
 
 def load_draws(paths: list[Path]) -> pd.DataFrame:
     """Every `draws/task_*.parquet` under the given run directories (searched recursively), plus
-    any parquet files named directly, tagged with `run_dir` = the directory holding `draws/`."""
+    any parquet files named directly, tagged with `run_dir` = the directory holding `draws/`.
+    Agent runs also store each draw's reasoning/action terms (a `span` column); the study is over
+    the whole draw, so only the `all` rows are kept."""
     files = []
     for path in paths:
         files += sorted(path.rglob("draws/task_*.parquet")) if path.is_dir() else [path]
     if not files:
         raise FileNotFoundError(f"no draws/task_*.parquet under {[str(p) for p in paths]}")
     frames = [pd.read_parquet(f).assign(run_dir=str(f.parent.parent)) for f in files]
-    return pd.concat(frames, ignore_index=True).astype({"task_id": str})
+    draws = pd.concat(frames, ignore_index=True).astype({"task_id": str})
+    if "span" in draws.columns:
+        draws = draws[draws["span"].isna() | (draws["span"] == "all")].drop(columns="span")
+    return draws
 
 
 def main(

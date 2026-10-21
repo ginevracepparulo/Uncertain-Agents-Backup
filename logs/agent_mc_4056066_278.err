@@ -1,0 +1,5 @@
+The following modules were not unloaded:
+  (Use "module --force purge" to unload all):
+
+  1) hpc_sysenv/.1   2) hpc/.2.1.0
+[2026-10-19T21:27:13.012] error: *** JOB 4060954 ON n530 CANCELLED AT 2026-10-19T21:27:13 DUE TO TIME LIMIT ***

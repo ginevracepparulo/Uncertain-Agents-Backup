@@ -11,7 +11,7 @@ from typing import Optional
 import pandas as pd
 
 from dataset.benchmark_tasks import benchmark_metrics_aggregate
-from entropy_metrics import compute_ece
+from calibration import compute_ece
 
 
 def build_sampled_comparison(per_config: pd.DataFrame) -> pd.DataFrame:
