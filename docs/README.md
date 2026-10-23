@@ -65,7 +65,7 @@ teacher-forced block. The two blocks share nothing after `resolve_max_new_tokens
 | Branch | Per-task worker | What is scored | Distribution the entropy is over |
 | :-- | :-- | :-- | :-- |
 | `teacher_forced` (`True`) | `process_teacher_forced_task` → `run_teacher_forced_task` | one fixed reference sequence `reference_ids` `(1, ref_len)` from `get_reference_ids` | per-position next-token distribution `log_probs` `(ref_len, vocab)` float32 nats, both configs conditioned on the *same* prefix `prompt + reference[:i+1]` |
-| `sampled` (`False`) | `process_task_sampled` → `run_sampled_task` / `sample_chunk`, `greedy_generate_output`, `score_sequences_under_press` / `score_chunk` | `n_mc_samples` ancestral draws per config at temperature 1.0, plus one greedy answer per config | plug-in sequence-level estimate: `H_hat = mean_i[-log2 p(y^(i)|x)]` over the config's own draws; `KL_hat = mean_i[log2 p_full(y^(i)) - log2 p_comp(y^(i))]` over *full's* draws re-scored under the compressed press |
+| `sampled` (`False`) | `process_task_sampled` → `run_sampled_task` / `sample_chunk`, `decoding.decode`, `score_sequences_under_press` / `score_chunk` | `n_mc_samples` ancestral draws per config at temperature 1.0, plus one greedy answer per config | plug-in sequence-level estimate: `H_hat = mean_i[-log2 p(y^(i)|x)]` over the config's own draws; `KL_hat = mean_i[log2 p_full(y^(i)) - log2 p_comp(y^(i))]` over *full's* draws re-scored under the compressed press |
 
 Alignment (traced this pass, independently per site):
 
@@ -74,7 +74,7 @@ Alignment (traced this pass, independently per site):
   consuming* `reference_ids[0, i]`, i.e. a prediction of `reference_ids[0, i+1]`. Both the
   batched branch (`outputs.logits[0]`) and the per-token branch (`outputs.logits[0, -1]` at
   step `i`) have this alignment.
-- `compute_sequence_metrics` in `entropy_metrics.py` calls
+- *(Pre-fix; see S2, resolved 2026-10-22.)* `compute_sequence_metrics` in `entropy_metrics.py` calls
   `cross_entropy_bits(log_probs, ref)` with `ref = reference_ids[0]`, which gathers
   `log_probs[i, ref[i]]`. **Row `i` predicts `ref[i+1]` but is scored against `ref[i]`.** The
   `ce_full`/`ce_comp`/`excess_ce` columns are therefore `-log2 p(o_i | x, o_{<=i})` — the
@@ -90,11 +90,11 @@ Alignment (traced this pass, independently per site):
 - `score_chunk`: same loop with `token = sequences[:, t]` read instead of drawn; gathers the
   row that predicts `y_t` at `y_t`. Aligned. `tests/test_sequence_kl.py::
   test_scoring_pass_reproduces_sampling_logprobs` pins the two sampled sites to each other.
-- `greedy_generate_output`: `argmax` of the row that predicts `y_i`. Aligned.
+- `decoding.decode`: `argmax` of the row that predicts `y_i`. Aligned.
 
 ### A2. Eviction timing — `--decoding_compression_interval` (default `None`)
 
-Branch point: `build_comp_press`. `None` (or `ratio == 0.0`) returns
+Branch point: `build_press`. `None` (or `ratio == 0.0`) returns
 `(press_instance(...), False)`: a bare press whose `BasePress.forward_hook` only fires when
 `cache_position[-1] <= q_len`, i.e. during prefill. An integer returns
 `(PrefillDecodingPress(prefilling_press=<bare press at ratio>, decoding_press=DecodingPress(
@@ -105,25 +105,25 @@ layer per decode step it buffers the hidden state and increments a per-layer cou
 counter reaches `compression_interval` (or `q_len >= target_size`) it prunes that layer's cache
 back to `target_size` tokens using the base press's scoring rule with a ratio solved by
 `_find_target_compression_ratio` (returns 0.0, i.e. no-op, while the cache is not longer than
-`target_size`). `target_size` in `build_comp_press` is
+`target_size`). `target_size` in `build_press` is
 `decoding_target_size or max(n_sink + 1, int(prompt_length * (1 - ratio)))` where `n_sink` is
 read off the *outer* press with `getattr(prefill_press, "n_sink", 0)` (so 0 for the AdaKV
 wrapper — see OPEN QUESTIONS Q6).
 
 How the two regimes consume the flag differs:
 
-- Teacher-forced: `run_teacher_forced_task(decode_per_token=<second return of build_comp_press>)`.
+- Teacher-forced: `run_teacher_forced_task(decode_per_token=build_press(...).decode_time_eviction)`.
   `True` keeps the press context open through prefill *and* a one-token-at-a-time loop over
   the reference; `False` prefills under the press, exits the context, and scores the whole
   reference in one batched forward. The `full` pass is always the batched branch (`press=None`).
-- Sampled: the second return of `build_comp_press` is discarded (`press, _ = ...` in
-  `process_task_sampled`). Every decode loop (`sample_chunk`, `score_chunk`,
-  `greedy_generate_output`) re-enters `press(model)` regardless, so a `PrefillDecodingPress`
+- Sampled: `decode_time_eviction` is read only by `supports_KL_rb` in
+  `process_task_sampled`. Every decode loop (`sample_chunk`, `score_chunk`,
+  `decoding.decode`) re-enters `press(model)` regardless, so a `PrefillDecodingPress`
   evicts during decoding automatically and a bare press does nothing during decoding (its
   hook returns early on `cache_position[-1] > q_len`). `prefill_prompt` runs once per
   (task, press) and the resulting cache is broadcast by `replicate_prefill`.
 
-Not independent of the press (A4): `build_comp_press` raises `ValueError` when the press is in
+Not independent of the press (A4): `build_press` raises `ValueError` when the press is in
 `HIDDEN_STATE_WINDOW_ATTRS` (`snapkv` → `window_size`, default 64; `expected_attention` →
 `n_sink`, default `--n_sink`=4) and `decoding_compression_interval <= window`.
 
@@ -209,7 +209,7 @@ differ in *mechanism*, and one of them changes what the pipeline measures.
 - `--mc_batch_size` (sampled only): numerically free for scoring (`test_chunking_still_agrees_with_one_pass`)
   but changes the RNG stream for sampling (`resolve_mc_chunks` docstring); not a design axis
   but breaks bit-reproducibility.
-- `--decoding_target_size`: overrides the `target_size` formula in `build_comp_press`.
+- `--decoding_target_size`: overrides the `target_size` formula in `build_press`.
 - `--n_ece_bins`, `--ece_bin_strategy` (`quantile` default / `uniform`): change how ECE is
   binned (`compute_ece`).
 
@@ -229,7 +229,7 @@ differ in *mechanism*, and one of them changes what the pipeline measures.
 
 Verdicts: **runs** / **runs, degraded** (a branch is a no-op or a column is NaN) / **raises**.
 Traced through `main`, `load_tasks`, `load_agent_tasks`, `build_prompt_ids`,
-`get_reference_ids`, `build_comp_press`, `process_*`, and the presses.
+`get_reference_ids`, `build_press`, `process_*`, and the presses.
 
 ### A1 × A2 × A3 (press = `streaming_llm`, the default)
 
@@ -253,8 +253,8 @@ Traced through `main`, `load_tasks`, `load_agent_tasks`, `build_prompt_ids`,
 
 | Press | Timing | Verdict | Where |
 | :-- | :-- | :-- | :-- |
-| `snapkv` | decode, interval ≤ 64 (default `window_size`) | **raises** `ValueError` | `build_comp_press` |
-| `expected_attention` | decode, interval ≤ `--n_sink` | **raises** `ValueError` | `build_comp_press` |
+| `snapkv` | decode, interval ≤ 64 (default `window_size`) | **raises** `ValueError` | `build_press` |
+| `expected_attention` | decode, interval ≤ `--n_sink` | **raises** `ValueError` | `build_press` |
 | `expected_attention` | decode, `n_sink < interval < n_sink + 32` | runs, warned | covariance from few samples |
 | `expected_attention` | any, sampled regime | runs, **wrong** | only MC row 0 is masked after `replicate_prefill` (S3); `cache_seq_length_comp` = prompt length |
 | `expected_attention` | any, TF regime | runs, mislabelled | batch 1 so masking is right; `cache_seq_length_comp` still = prompt length |
@@ -283,7 +283,7 @@ Traced through `main`, `load_tasks`, `load_agent_tasks`, `build_prompt_ids`,
   `records.csv` resume filter, `load_model_and_tokenizer` (dtype: bf16 on cuda, fp16 on mps,
   fp32 otherwise), `resolve_max_new_tokens`, `torch.manual_seed(seed)`.
 - `build_prompt_ids` (per task, both regimes).
-- `build_comp_press` → `press_instance` → `scoring_press` (per task per ratio, both regimes).
+- `build_press` → `press_instance` → `scoring_press` (per task per ratio, both regimes).
 - The presses themselves (`BasePress.__call__` hook registration, `ScorerPress.compress`,
   `DecodingPress`, `PrefillDecodingPress`).
 - The `ratio == 0.0` skip.
@@ -298,7 +298,7 @@ Traced through `main`, `load_tasks`, `load_agent_tasks`, `build_prompt_ids`,
 
 **Sampled only**: `prefill_prompt`, `PrefilledPrompt`, `replicate_prefill`, `as_prefilled`,
 `run_sampled_task`, `sample_chunk`, `resolve_mc_chunks`, `pad_sequences_to`, `pad_matrix_to`,
-`align_width`, `score_sequences_under_press`, `score_chunk`, `greedy_generate_output`,
+`align_width`, `score_sequences_under_press`, `score_chunk`, `decoding.decode`,
 `sampled_span_masks`, `sequence_entropy_estimate`, `sequence_KL_estimate`,
 `sequence_confidence`, `compute_ece`, the scorer plumbing (`flatten_metrics`,
 `benchmark_metrics_aggregate`, `benchmark_score_per_example`, `_loogle_*`),
@@ -324,7 +324,7 @@ different columns); `token_span_labels` / `SPANS` (agent only, both regimes);
 - `compute_sequence_metrics` → one row per reference position with, in bits:
   `h_full = -Σ_v p_full(v) ln p_full(v) / ln 2`, `h_comp`, `IG = h_comp - h_full`,
   `KL = Σ_v p_full(v)(ln p_full(v) - ln p_comp(v)) / ln 2`, `ce_full = -ln p_full(ref[i]) / ln 2`
-  at row `i` (misaligned, S2), `ce_comp`. `records.csv` = these rows + `task_id`, `ratio`,
+  at row `i` (misaligned before the S2 fix of 2026-10-22), `ce_comp`. `records.csv` = these rows + `task_id`, `ratio`,
   `span` (agent only), `cache_seq_length_full`, `cache_seq_length_comp`.
 - Aggregation: stage 1 over positions within a task by `mean` (bits/token) or `sum`
   (bits/sequence) — both emitted, keyed by the `aggregation` column
@@ -350,14 +350,14 @@ different columns); `token_span_labels` / `SPANS` (agent only, both regimes);
   mean probability).
 - `sequence_KL_estimate(-full.surprisal, logp_comp)`: `KL_seq = mean_i[(ln p_full(y^(i)) - ln
   p_comp(y^(i))) / ln 2]` bits/sequence over full's draws; `KL_seq_se` likewise.
-- Greedy answer: `greedy_generate_output` `(gen_len,)` int64 on CPU, decoded with
+- Greedy answer: `decoding.decode` `(gen_len,)` int64 on CPU, decoded with
   `skip_special_tokens=True`, scored later in `main` by the dataset scorer →
   `primary_score` ∈ [0, 1], `error = 1 - primary_score`.
 - Aggregation: per config over tasks — `accuracy = mean(primary_score)`, `ece` from
   `compute_ece` (`Σ_b (n_b/N) |mean_score_b - mean_conf_b|`, quantile bins by default), and
   `{H_seq, confidence, greedy_length, KL_seq, primary_score}_{mean,std}`
   (`aggregate_sampled`). `comparison.csv` pairs `full` with each `compressed@r` per task
-  (`build_sampled_comparison`: `IG_seq = H_seq_comp - H_seq_full`, `delta_score`).
+  (`build_sampled_comparison`: `IG_seq = H_seq_comp - H_seq_full`, `delta_primary_score`).
 
 ---
 
@@ -366,11 +366,11 @@ different columns); `token_span_labels` / `SPANS` (agent only, both regimes);
 Cross-cutting questions raised in this pass. Per-script docs will add their own; the index
 will be refreshed as they are written.
 
-- **Q1** (`compute_sequence_metrics`, `run_teacher_forced_task`): is the intended `ce_full(t)`
+- **Q1** (`compute_sequence_metrics`, `run_teacher_forced_task`): *Resolved 2026-10-22: the surprisal, see S2.* Is the intended `ce_full(t)`
   the surprisal of `o_t` given `o_{<t}` (docstring), in which case the gather must use
   `log_probs[i-1, ref[i]]` with the last-prompt-position logits prepended, or is the current
   `log_probs[i, ref[i]]` deliberate? See S2.
-- **Q2** (`process_teacher_forced_task`): `span_labels[i]` labels token `ref[i]`, but row `i`'s
+- **Q2** (`process_teacher_forced_task`): *Resolved 2026-10-22 by the S2 fix: row `i` now predicts `ref[i]`, the token `span_labels[i]` labels.* `span_labels[i]` labels token `ref[i]`, but row `i`'s
   `h_*`/`KL` describe the distribution predicting `ref[i+1]`. Which token should a span row's
   entropy refer to — the one being predicted or the one just consumed?
 - **Q3** (`run_teacher_forced_task`): `cache_seq_length` is read *after* the per-token loop in
@@ -383,10 +383,10 @@ will be refreshed as they are written.
   non-sink prompt is gone. The docstring says decode-time eviction "can evict tokens from the
   reference sequence". Is the intended experiment "the window slides over the prompt" or
   "the reference itself gets evicted"?
-- **Q5** (`build_comp_press`): `target_size = max(n_sink + 1, int(prompt_length*(1-ratio)))` —
+- **Q5** (`build_press`): `target_size = max(n_sink + 1, int(prompt_length*(1-ratio)))` —
   is the floor `n_sink + 1` intended for presses with no sink (where `getattr` yields 0, so the
   floor is 1 and `DecodingPress.forward_hook` fires every step via `q_len >= target_size`)?
-- **Q6** (`build_comp_press`): the floor reads `getattr(prefill_press, "n_sink", 0)` on the
+- **Q6** (`build_press`): the floor reads `getattr(prefill_press, "n_sink", 0)` on the
   *outer* press, but for `expected_attention` the outer press is `AdaKVPress` (no `n_sink`)
   while `scoring_press` is used two lines later for the window. Should the floor also unwrap?
 - **Q7** (`main`, `benchmark_score_per_example`): for `dataset_key=None` the per-example score
@@ -428,6 +428,7 @@ will be refreshed as they are written.
   choice; the run-level choices are A1–A4 above. The docstring also omits `--press_name`,
   `--trajectory_path` and the four task sources. Treat the docstring as stale.
 - **S2** (`compute_sequence_metrics` in `entropy_metrics.py` with `run_teacher_forced_task`):
+  **Resolved 2026-10-22:** `run_teacher_forced_task` now takes the prefill's last-prompt-token logits as row 0 and feeds `ref[:-1]`, so row `i` predicts `ref[i]` and `ce` is the surprisal of the reference token (`tests/test_teacher_forced_alignment.py`). Teacher-forced `ce_*`/`excess_ce` in results written before this fix are invalid, and their `h_*`/`IG`/`KL` are shifted by one position. Original finding:
   **off-by-one in the teacher-forced cross-entropy.** The prefill uses `model.model(...)`
   (no logits), so `log_probs[i]` is the distribution after consuming `ref[i]`; `cross_entropy_bits`
   gathers `log_probs[i, ref[i]]`. `ce_full`, `ce_comp`, `excess_ce` are therefore not the
@@ -461,13 +462,20 @@ will be refreshed as they are written.
   `AGENT_METRICS`, so an agent run that forgets `--ece_metric` silently calibrates on
   `action_f1` with no warning.
 - **S8** (`main`): `ratios = eval(compression_ratios)` evaluates an arbitrary CLI string.
-- **S9** (`process_task_sampled`): `eos_token_id` is a single id from
+- **S9** (`process_task_sampled`):
+  *Resolved 2026-10-22:* every loop now stops on `decoding.stop_token_ids` (the tokenizer's EOS
+  plus every id in `generation_config.eos_token_id` and `config.eos_token_id`). Sampled results
+  written before this may include tokens past the turn end. Original finding:
+  `eos_token_id` is a single id from
   `tokenizer.eos_token_id`; models whose chat template ends turns with a different id (e.g.
   `<|eot_id|>` vs `<|end_of_text|>`) will not stop sampling at the turn end, so `lengths`,
   `H_seq` and `confidence` include tokens past the answer up to `max_new_tokens`. Evidence:
   check `model.generation_config.eos_token_id` for the model in use against the id the loop
   compares to.
-- **S10** (`get_reference_ids`, agent JSONL): `answer_ids[:max_reference_tokens]` is used
+- **S10** (`get_reference_ids`, agent JSONL):
+  *Resolved for runs after 2026-10-22:* `KVPressLocalModel` now decodes with `decoding.decode`,
+  which drops the stop token, so `completion_ids` no longer end with it. Original finding:
+  `answer_ids[:max_reference_tokens]` is used
   verbatim; if `KVPressLocalModel` logged the EOS token as part of `completion_ids`
   (`generated_ids = outputs[0, prompt_length:]` in `_generate`), the TF reference ends in EOS
   while the `"gold"` re-tokenised path does not. Both branches feed `compute_sequence_metrics`

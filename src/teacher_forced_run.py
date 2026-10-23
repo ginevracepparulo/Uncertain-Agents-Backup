@@ -7,7 +7,6 @@ under full attention and under each compression ratio, position by position.
 """
 
 import logging
-from pathlib import Path
 from typing import Optional
 
 import pandas as pd
@@ -18,7 +17,9 @@ from agent.agent_utils import ContextTooLong
 from dataset.benchmark_tasks import Task
 from dataset.create_agentic_tasks import token_span_labels
 from entropy_metrics import TeacherForcedOutput, compute_sequence_metrics
-from model_setup import build_comp_press, build_prompt_ids
+from compression import build_press
+from model_setup import build_prompt_ids
+from run_dir import RunDir
 from kvpress.presses.base_press import BasePress
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,12 @@ def run_teacher_forced_task(
     Prefill `prompt_ids` (optionally compressing the KV cache with `press`), then
     teacher-force `reference_ids` and return per-position log-probabilities.
 
+    Row `i` of `log_probs` is the distribution that *predicts* `reference_ids[0, i]`, i.e.
+    p(. | prompt, reference[:i]). A model's output at a token predicts the next one, so row 0
+    is the prefill's output at the last prompt token, and row `i > 0` is the output after
+    feeding `reference[i-1]`; the last reference token is never fed, since its output would
+    predict past the end of the reference.
+
     Position ids for the teacher-forced tokens continue from `prompt_ids.shape[1]`
     (the *original*, uncompressed prompt length), not from the compressed cache
     length: pruned tokens keep the RoPE position they were encoded with, so the query 
@@ -110,43 +117,43 @@ def run_teacher_forced_task(
     eviction decision causally affect the predictions that come after it.
     """
     prompt_length = prompt_ids.shape[1]
+    ref_len = reference_ids.shape[1]
+    # Every reference token but the last is fed: the output after feeding reference[i]
+    # predicts reference[i+1], and nothing is measured past the end of the reference.
+    fed_ids = reference_ids[:, :-1]
     cache = DynamicCache()
 
-    def prefill():
-        # Prefill the cache with the prompt
-        # Meaning: it runs the model backbone on the prompt and stores the Key-Value
-        # pairs for each prompt token in the cache.
-        # If press is not None, it will also prune the cache according to the press's
-        # eviction policy.
-        model.model(input_ids=prompt_ids, past_key_values=cache)
+    def prefill() -> torch.Tensor:
+        # Prefill the cache with the prompt (pruning it if `press` is active) and return
+        # the logits at the last prompt token: the distribution that predicts reference[0].
+        # `logits_to_keep=1` skips projecting every other prompt position to the vocabulary.
+        return model(input_ids=prompt_ids, past_key_values=cache, logits_to_keep=1).logits[0, -1]
 
     if press is not None and decode_per_token:
         # press(model) is a context manager that wraps the model's forward pass to apply the press's eviction policy.
         with press(model):
-            prefill()
-            log_probs_rows = []
-            for i in range(reference_ids.shape[1]):
+            logits_rows = [prefill()]
+            for i in range(ref_len - 1):
                 position_ids = torch.tensor([[prompt_length + i]], device=model.device)
-                outputs = model(
-                    input_ids=reference_ids[:, i : i + 1], past_key_values=cache, position_ids=position_ids
-                )
-                log_probs_rows.append(torch.log_softmax(outputs.logits[0, -1].float(), dim=-1))
-            log_probs = torch.stack(log_probs_rows, dim=0)
+                outputs = model(input_ids=fed_ids[:, i : i + 1], past_key_values=cache, position_ids=position_ids)
+                logits_rows.append(outputs.logits[0, -1])
+            logits = torch.stack(logits_rows, dim=0)
         cache_seq_length = cache.get_seq_length()
     else:
         if press is not None:
             with press(model):
-                prefill()
+                first_logits = prefill()
         else:
-            prefill()
+            first_logits = prefill()
         cache_seq_length = cache.get_seq_length()
 
-        position_ids = torch.arange(
-            prompt_length, prompt_length + reference_ids.shape[1], device=model.device
-        ).unsqueeze(0)
-        outputs = model(input_ids=reference_ids, past_key_values=cache, position_ids=position_ids)
-        log_probs = torch.log_softmax(outputs.logits[0].float(), dim=-1)
+        logits = first_logits.unsqueeze(0)
+        if ref_len > 1:
+            position_ids = torch.arange(prompt_length, prompt_length + ref_len - 1, device=model.device).unsqueeze(0)
+            outputs = model(input_ids=fed_ids, past_key_values=cache, position_ids=position_ids)
+            logits = torch.cat([logits, outputs.logits[0]], dim=0)
 
+    log_probs = torch.log_softmax(logits.float(), dim=-1)
     return TeacherForcedOutput(log_probs=log_probs, cache_seq_length=cache_seq_length)
 
 
@@ -195,10 +202,12 @@ def process_teacher_forced_task(
     for ratio in compression_ratios:
         if ratio == 0.0:  # identical to full attention; skip
             continue
-        press, decode_per_token = build_comp_press(
+        compression = build_press(
             press_name, ratio, n_sink, prompt_ids.shape[1], decoding_compression_interval, decoding_target_size
         )
-        compressed = run_teacher_forced_task(model, prompt_ids, reference_ids, press=press, decode_per_token=decode_per_token)
+        compressed = run_teacher_forced_task(
+            model, prompt_ids, reference_ids, press=compression.press, decode_per_token=compression.decode_time_eviction
+        )
         df = compute_sequence_metrics(full, compressed, reference_ids)
         if span_labels is not None:
             df["span"] = span_labels
@@ -212,13 +221,12 @@ def process_teacher_forced_task(
 
 
 def run_teacher_forced_tasks(
-    model, tokenizer, tasks: list[Task], out_dir: Path, ratios: list[float], press_name: str, n_sink: int,
+    model, tokenizer, tasks: list[Task], run_dir: RunDir, ratios: list[float], press_name: str, n_sink: int,
     max_new_tokens: int, max_reference_tokens: int, max_context_length: Optional[int],
     decoding_compression_interval: Optional[int], decoding_target_size: Optional[int],
 ) -> None:
-    """The per-task half of the teacher-forced regime: append each task's per-position rows
-    to `out_dir/records.csv`. See `run_sampled_tasks`."""
-    records_path = out_dir / "records.csv"
+    """The per-task half of the teacher-forced regime: store each task's per-position rows
+    (and its scorer inputs) in `run_dir`. See `run_sampled_tasks`."""
     for task in tasks:
         try:
             df = process_teacher_forced_task(
@@ -230,4 +238,4 @@ def run_teacher_forced_tasks(
             logger.warning(f"task {task.task_id}: {e}, skipping")
             continue
         if df is not None:
-            df.to_csv(records_path, mode="a", header=not records_path.exists(), index=False)
+            run_dir.append_task(task.task_id, df, scorer_inputs=task.raw or {})

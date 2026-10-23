@@ -2,15 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-Writing a run's outputs: the CSVs and figures of both regimes, the per-task draws file, and
-the run's config.json and fallback log.
+Writing a run's derived outputs: the CSVs and figures of both regimes, and the fallback log.
+The store they are derived from (records, draws, config.json, ...) is `run_dir.RunDir`'s.
 """
 
-import json
 import logging
-import subprocess
-import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -159,16 +155,6 @@ def write_span_outputs(
         span_dir.mkdir(parents=True, exist_ok=True)
         logger.info(f"--- {span} tokens only ({subset['task_id'].nunique()} task(s)) ---")
         write_teacher_forced_outputs(subset, span_dir, ratios, n_sink, press_name)
-
-
-def write_draws(draws: pd.DataFrame, task_id, out_dir: Path) -> None:
-    """One task's per-draw terms to `out_dir/draws/task_<task_id>.parquet`, replacing any earlier
-    file for that task (a re-run wins, as in records.csv). Nothing is written for an empty frame."""
-    if draws.empty:
-        return
-    draws_dir = out_dir / "draws"
-    draws_dir.mkdir(parents=True, exist_ok=True)
-    draws.astype({"task_id": str}).to_parquet(draws_dir / f"task_{task_id}.parquet", index=False)
 
 
 def plot_scored_outputs(
@@ -498,35 +484,6 @@ def summarize_teacher_forced_run(out_dir: Path, ratios: list[float], n_sink: int
 
     write_teacher_forced_outputs(records, out_dir, ratios, n_sink, press_name)
     write_span_outputs(records, out_dir, ratios, n_sink, press_name)
-
-
-def write_run_config(out_dir: Path, run_args: dict) -> None:
-    """
-    Dump the exact args `main` was called with -- defaults included, not just the ones
-    passed on the CLI -- plus provenance (full command, git commit, UTC timestamp) to
-    `config.json` in the results folder. This is the record of *how* a run was produced;
-    the directory name only carries the few fields worth browsing by. Reload these across
-    runs to reconstruct or compare a whole sweep.
-    """
-    try:
-        commit = (
-            subprocess.check_output(
-                ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, stderr=subprocess.DEVNULL
-            )
-            .decode()
-            .strip()
-        )
-    except Exception:
-        commit = None
-
-    config = {
-        "args": run_args,
-        "command": "python " + " ".join(sys.argv),
-        "git_commit": commit,
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-    }
-    with open(out_dir / "config.json", "w") as f:
-        json.dump(config, f, indent=2, default=str)
 
 
 def add_folder_log_handler(out_dir: Path, piped_log_name: str = "my_log.log") -> None:

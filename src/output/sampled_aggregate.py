@@ -75,9 +75,9 @@ def build_sampled_comparison(per_config: pd.DataFrame) -> pd.DataFrame:
                 "KL_cat": c.get("KL_cat", float("nan")),
                 "confidence_full": f["confidence"],
                 "confidence_comp": c["confidence"],
-                "score_full": f.get("primary_score", float("nan")),
-                "score_comp": c.get("primary_score", float("nan")),
-                "delta_score": c.get("primary_score", float("nan")) - f.get("primary_score", float("nan")),
+                "primary_score_full": f.get("primary_score", float("nan")),
+                "primary_score_comp": c.get("primary_score", float("nan")),
+                "delta_primary_score": c.get("primary_score", float("nan")) - f.get("primary_score", float("nan")),
             }
         )
     return pd.DataFrame.from_records(rows)

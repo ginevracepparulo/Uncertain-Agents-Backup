@@ -60,11 +60,9 @@ MC draw's tool call instead of over its exact tokens (see `action_taxonomy`
 import json
 import logging
 import os
-import subprocess
 import sys
 import time
 from contextlib import suppress
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -93,14 +91,15 @@ from dataset.create_agentic_tasks import SPANS, load_agent_branches, load_agent_
 from benchmarks.agent.calculate_metrics import score_turn  # noqa: E402
 from agent.action_classifier import load_cache, make_classifier, save_cache  # noqa: E402
 from agent.action_taxonomy import Taxonomy  # noqa: E402
-from agent.agent_utils import write_category_samples  # noqa: E402
+from agent.agent_utils import category_samples_frame  # noqa: E402
 from agent.unroll_grading import make_grader, test_outcome  # noqa: E402
 from dataset.benchmark_tasks import Task  # noqa: E402
 from convergence import check_convergence_grid, default_convergence_grid  # noqa: E402
 from output.agent_plots import plot_success_by_turn, plot_tests_status_by_turn  # noqa: E402
 from output.entropy_plots import set_format  # noqa: E402
 from output.read_write_convergence import read_convergence  # noqa: E402
-from output.write_run_outputs import load_sampled_records, plot_scored_outputs, write_draws, write_sampled_run_outputs  # noqa: E402
+from output.write_run_outputs import load_sampled_records, plot_scored_outputs, write_sampled_run_outputs  # noqa: E402
+from run_dir import RunDir, config_label, provenance  # noqa: E402
 from sampled_run import process_task_sampled  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -131,26 +130,10 @@ class BranchAgent(DefaultAgent):
         return self.loop()
 
 
-def config_label(ratio: float) -> str:
-    """Same labels as `sampled_run.process_task_sampled`, so the frames join on them."""
-    return "full" if ratio == 0.0 else f"compressed@{ratio}"
-
-
 def write_run_config(out_dir: Path, run_args: dict) -> None:
-    """`config.json` in the shape `write_run_outputs.write_run_config` writes."""
-    try:
-        commit = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, stderr=subprocess.DEVNULL
-        ).decode().strip()
-    except Exception:
-        commit = None
-    config = {
-        "args": run_args,
-        "command": "python " + " ".join(sys.argv),
-        "git_commit": commit,
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-    }
-    (out_dir / "config.json").write_text(json.dumps(config, indent=2, default=str))
+    """The unroll directory's `config.json`: the exact args plus provenance, as a run directory's
+    has. The entropy pass's own run directory (`entropy/`) gets its own, see `main`."""
+    (out_dir / "config.json").write_text(json.dumps({"args": run_args, **provenance()}, indent=2, default=str))
 
 
 def make_environment(env_config: dict, workdir: Path):
@@ -375,8 +358,8 @@ def entropy_records(
     the rollouts use. One call per turn: `full`'s draws are shared by all ratios' KL estimates,
     so one call with the whole ratio list is the sweep.
 
-    The press is built by `model_setup.build_comp_press`, the rollout's by
-    `KVPressLocalModel._build_press`; they mirror each other by construction (see that module).
+    The press is built by `compression.build_press`, and so is the rollout's
+    (`KVPressLocalModel._build_press` calls it), so both evict on the same rule.
     """
     cfg = model.config
     return process_task_sampled(
@@ -514,7 +497,7 @@ def main(
 
     # The entropy pass sees each turn as the same `Task` the entropy runs use; both loaders index
     # turns through `_usable_turns`, so tasks[i] is branches[i] -- asserted, not assumed.
-    tasks, entropy_done = [], set()
+    tasks = []
     entropy_dir = output_dir / "entropy"
     if n_mc_samples > 0:
         # `full`'s entropy rows are calibrated against the ratio-0.0 rollout and every comparison
@@ -523,12 +506,20 @@ def main(
         check_convergence_grid(grid if grid is not None else default_convergence_grid(n_mc_samples), n_mc_samples)
         tasks = load_agent_tasks(Task, trajectory_path, n_samples)[::turn_stride]
         assert [t.task_id for t in tasks] == [b["task_id"] for b in branches]
-        entropy_dir.mkdir(exist_ok=True)
-        if (entropy_dir / "records.csv").exists():
-            entropy_done = set(pd.read_csv(entropy_dir / "records.csv", dtype={"task_id": str})["task_id"])
 
     model = get_model(config=config.get("model", {}))
     assert type(model).__name__ == "KVPressLocalModel", "agent_unroll needs model.model_class=mini_swe_agent_model.KVPressLocalModel"
+
+    entropy_run, entropy_done = None, set()
+    if n_mc_samples > 0:
+        # The entropy pass is a sampled, agentic run of its own. Its config.json records the
+        # unroll's args plus the press settings it actually ran under, which come from the
+        # model's YAML config rather than from any unroll flag.
+        press_args = {key: getattr(model.config, key) for key in (
+            "model_name", "press_name", "n_sink", "decoding_compression_interval", "decoding_target_size", "max_new_tokens",
+        )}
+        entropy_run = RunDir.create(entropy_dir, "sampled", agentic=True, run_args={**run_args, "model": press_args})
+        entropy_done = entropy_run.completed_task_ids()
 
     # See run_experiment.main: built once and shared across turns so the cache and any
     # taxonomy growth accumulate over the whole run rather than resetting per turn.
@@ -563,13 +554,11 @@ def main(
                 # The agent runs keep each trajectory in a directory named after its instance.
                 run_label=Path(trajectory_path).parent.name,
             )
-            records_path = entropy_dir / "records.csv"
-            records.to_csv(records_path, mode="a", header=not records_path.exists(), index=False)
-            if not convergence.empty:
-                convergence_path = entropy_dir / "convergence.csv"
-                convergence.to_csv(convergence_path, mode="a", header=not convergence_path.exists(), index=False)
-            write_draws(draws, branch["task_id"], entropy_dir)
-            write_category_samples(category_samples, branch["task_id"], entropy_dir)
+            entropy_run.append_task(
+                branch["task_id"], records, convergence=convergence, draws=draws,
+                categories=category_samples_frame(category_samples, branch["task_id"]),
+                scorer_inputs=tasks[i].raw or {},
+            )
             if classify_fn is not None:
                 if category_taxonomy_path:
                     taxonomy.save(category_taxonomy_path)

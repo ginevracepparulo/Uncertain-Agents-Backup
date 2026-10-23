@@ -129,7 +129,8 @@ Each run writes two CSVs into the output dir:
 
       sampled: one row per (task, compression ratio) -- full vs compressed side by 
       side task_id, ratio, H_seq_full, H_seq_comp, IG_seq, KL_seq, 
-      confidence_full/confidence_comp, primary_score_full/primary_score_comp
+      confidence_full/confidence_comp, primary_score_full/primary_score_comp,
+      delta_primary_score
 
   * per_config.csv: one row per (task, kv_caching=full/@compression ratio, compression
     ratio) [ratio = NA for full]
@@ -159,7 +160,6 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-import pandas as pd
 import torch
 from fire import Fire
 
@@ -172,15 +172,15 @@ sys.path.append(str(SRC_DIR.parent / "third_party" / "kvpress" / "evaluation"))
 from agent.agent_utils import make_category_classifier  # noqa: E402
 from dataset.benchmark_tasks import Task, load_tasks, resolve_max_new_tokens  # noqa: E402
 from convergence import check_convergence_grid, default_convergence_grid  # noqa: E402
-from model_setup import SUPPORTED_PRESSES, load_model_and_tokenizer  # noqa: E402
+from compression import SUPPORTED_PRESSES, load_model_and_tokenizer  # noqa: E402
 from output.entropy_plots import set_format  # noqa: E402
-from output.mc_shards import mc_shard_seed, mc_shard_sizes, merge_shard_outputs  # noqa: E402
+from output.mc_shards import mc_shard_seed, mc_shard_sizes  # noqa: E402
 from output.write_run_outputs import (  # noqa: E402
     add_folder_log_handler,
     summarize_sampled_run,
     summarize_teacher_forced_run,
-    write_run_config,
 )
+from run_dir import RunDir  # noqa: E402
 from sampled_run import run_sampled_tasks  # noqa: E402
 from teacher_forced_run import run_teacher_forced_tasks  # noqa: E402
 
@@ -304,13 +304,13 @@ def main(
     Running again on a dir whose tasks are all done skips the model load and only aggregates.
 
     `merge_from` is a glob of such per-job dirs, e.g. ".../convergence/task_*": their
-    per-task files are combined into `output_dir` (see `merge_shard_outputs`) and only the
+    per-task files are combined into `output_dir` (see `RunDir.merge_shards`) and only the
     aggregation runs -- no model is loaded, and tasks no shard finished are left out rather
     than run. Pass the same dataset args the shards used (minus `task_ids`) so the benchmark
     scorers get each task's raw dataset row.
 
-    `press_name` picks the eviction policy from `SUPPORTED_PRESSES` (a vetted subset of
-    `PRESS_REGISTRY`); the ratio sweep, both regimes and every metric are unchanged by it.
+    `press_name` picks the eviction policy from `compression.SUPPORTED_PRESSES` (a vetted subset of
+    kvpress's `PRESS_REGISTRY`); the ratio sweep, both regimes and every metric are unchanged by it.
     `n_sink` only applies to the presses that keep sink tokens (streaming_llm,
     expected_attention) and is ignored by the rest. Note that `records.csv` resume keys on
     `task_id` alone, so a second run with a different `press_name` must use a different
@@ -385,7 +385,10 @@ def main(
         out_dir = out_dir.with_name(f"{out_dir.name}_{regime_suffix}_{mode_suffix}")
         out_dir.mkdir(parents=True, exist_ok=True)
 
-    write_run_config(out_dir, run_args)
+    run_dir = RunDir.create(
+        out_dir, "teacher_forced" if teacher_forcing else "sampled", agentic=trajectory_path is not None,
+        run_args=run_args,
+    )
     add_folder_log_handler(out_dir)  # fallback log in the results folder; coexists with `tee`
     logger.info(f"Writing results to {out_dir}")
 
@@ -424,17 +427,15 @@ def main(
     # already-completed ones, so the benchmark scorers can read their answer/task/... columns.
     raw_by_id = {task.task_id: (task.raw or {}) for task in tasks}
 
-    # records.csv is the incremental, resumable per-task file (per-config rows for sampled,
-    # per-position rows for teacher-forced); the two headline CSVs are derived from it.
-    records_path = out_dir / "records.csv"
+    # The store is incremental and resumable per task; the headline CSVs are derived from it.
     if merge_from is not None:
-        merge_shard_outputs(
-            [Path(d) for d in sorted(glob.glob(merge_from)) if Path(d).is_dir()], out_dir, grid, is_mc_nested
+        run_dir.merge_shards(
+            [RunDir.open(d) for d in sorted(glob.glob(merge_from)) if Path(d).is_dir()], grid, is_mc_nested
         )
-    if records_path.exists():
-        completed = set(pd.read_csv(records_path, usecols=["task_id"], dtype={"task_id": str})["task_id"])
+    completed = run_dir.completed_task_ids()
+    if completed:
         tasks = [task for task in tasks if task.task_id not in completed]
-        logger.info(f"Resuming: {len(completed)} task(s) already in {records_path.name}, {len(tasks)} remaining")
+        logger.info(f"Resuming: {len(completed)} task(s) already stored, {len(tasks)} remaining")
     if merge_from is not None and tasks:
         # Merge-only: a shard that is missing a task timed out or crashed; rerun that array
         # index rather than silently computing it here (likely on a CPU node).
@@ -470,7 +471,7 @@ def main(
             if n_mc_shards > 1 and is_mc_nested:
                 shard_grid = [n for n in (grid or default_convergence_grid(n_mc_samples)) if n <= shard_n]
             run_sampled_tasks(
-                model_, tokenizer, tasks, out_dir, ratios, press_name, n_sink, shard_n, max_new_tokens,
+                model_, tokenizer, tasks, run_dir, ratios, press_name, n_sink, shard_n, max_new_tokens,
                 max_context_length, decoding_compression_interval, decoding_target_size, compute_sequence_KL,
                 mc_batch_size, classify_fn, shard_grid, mc_score_batch_size,
                 mc_auto_batch=mc_auto_batch, mc_memory_margin=mc_memory_margin,
@@ -489,7 +490,7 @@ def main(
     else:
         if tasks:
             run_teacher_forced_tasks(
-                model_, tokenizer, tasks, out_dir, ratios, press_name, n_sink, max_new_tokens,
+                model_, tokenizer, tasks, run_dir, ratios, press_name, n_sink, max_new_tokens,
                 max_reference_tokens, max_context_length, decoding_compression_interval, decoding_target_size,
             )
         if aggregate:

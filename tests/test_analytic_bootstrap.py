@@ -11,7 +11,7 @@ from analytic_bootstrap import SE_GRID, pool_study
 
 
 def draws_frame(config_label: str, ratio: float, terms: dict[str, np.ndarray]) -> pd.DataFrame:
-    """Draws of one config in the layout `write_run_outputs.write_draws` saves."""
+    """Draws of one config in the layout `RunDir.append_task` saves."""
     kv_caching = "full" if config_label == "full" else "compressed"
     return pd.concat(
         [

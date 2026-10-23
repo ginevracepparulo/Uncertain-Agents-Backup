@@ -122,7 +122,7 @@ Per branch the outputs are the full transcript (`agent.traj.json`), the model lo
 
 - `branches.csv` / `summary.csv`: per-ratio success rate, mean steps, action agreement, `reproduces_gold` rate, and `gold_success` (does the gold reference pass the test after replaying all its commands).
 - `entropy/summary.csv` etc.: per configuration, mean/std of `H_seq`, `confidence`, `KL_seq`, and **ECE with rollout success as the score** (`write_sampled_outputs` with `primary_score := success`) so the reliability diagram asks whether confidence at turn _k_ under ratio _r_ predicted whether that action solved the task.
-- `entropy/comparison.csv` pairs every compressed row with its full-attention row per turn (`IG_seq = H_comp − H_full`, `KL_seq`, `score_full` / `score_comp`).
+- `entropy/comparison.csv` pairs every compressed row with its full-attention row per turn (`IG_seq = H_comp − H_full`, `KL_seq`, `primary_score_full` / `primary_score_comp`).
 - `trajectories.html` (`src/UI/agent_unroll_viewer.py`): outcome grid by turn × ratio, every trajectory turn by turn with the branch turn highlighted, and the retention block.
 
 All tables share `task_id` (= turn index among usable turns) and `config_label` (`full`,`compressed@r`) with the entropy-analysis outputs, so a turn's token-level distortion from `run_experiment.py --trajectory_path` can be joined onto its rollout outcome.
@@ -188,7 +188,7 @@ writer logs a warning below 4 turns per bin.
 - Action agreement is on executed commands; the entropy analysis's own
   `action_f1` (in `per_config.csv`) is on the _proposed_ first fence. The two disagree exactly on rejected turns.
 - The rollout evicts through `KVPressLocalModel._build_press`, the
-  entropy stage through `entropy_analysis.build_comp_press`; they mirror each other by construction but are not asserted identical.
+  entropy stage through `compression.build_press`, the same function the rollouts' `KVPressLocalModel._build_press` calls (unified 2026-10-22; before that the two were separate copies and `expected_attention` differed in `epsilon`).
 - Decode-time evictions and AdaKV-style per-head budgets are not mapped back to tokens.
 
 ---

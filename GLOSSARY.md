@@ -1,0 +1,76 @@
+# Glossary
+
+Domain terms for the entropy-analysis code under `src/`. Use these names in code, docs and
+reviews.
+
+**Run**: one invocation of `run_experiment.py` (or the entropy pass of `agent_unroll.py`): one
+model, one press, one task source, one regime, one eviction mode, a sweep of compression ratios.
+
+**Regime**: how a run measures distortion. *Teacher-forced* scores one fixed reference sequence
+under every config, position by position. *Sampled* draws `n_mc_samples` sequences per config and
+estimates sequence-level entropy and KL from them. A property of the run, recorded in its
+`config.json`; never a per-row column.
+
+**Task source**: where a run's tasks come from: a registered benchmark (`--dataset`), local data
+(`--dataset_path`), one ad-hoc task (`--context`/`--question`), or an agent trajectory
+(`--trajectory_path`, or `agent_unroll.py`'s entropy pass).
+
+**Agentic**: a run whose tasks are turns of an agent trajectory. Recorded in the run's
+`config.json` next to the regime. Agentic runs, and only they, have spans and agent scorer inputs.
+
+**Compression press**: the press a `compressed@r` config runs under, built by
+`compression.build_press` for both the experiments and the live agent (`KVPressLocalModel`), so
+an agent acts under the same eviction rule its entropy is measured under. Its
+`decode_time_eviction` flag says whether it also evicts while decoding.
+
+**Eviction mode**: *prefill* (compress once, after the prompt) or *decode* (also compress every
+`decoding_compression_interval` generated tokens).
+
+**Config**: one attention setting within a run: `full` (no press) or `compressed@r`. Every run
+compares each `compressed@r` against `full` on the same tasks.
+
+**Row identity**: the columns that say which task and config a stored row belongs to, the same
+in both regimes: `task_id`, `config_label` (`full` / `compressed@r`), `ratio` (`0.0` for `full`),
+plus `span` for agent runs. Teacher-forced rows add `position`.
+_Avoid_: `kv_caching` (redundant with `config_label`), a per-row `regime`.
+
+**Span**: the part of an agent turn a metric is restricted to: `all`, `action` (the bash command)
+or `reasoning` (the prose around it). QA runs have only `all` and no `span` column.
+
+**Run directory**: the folder one run writes into. Its name (`..._<tf|sampled>_<prefill|decode>`)
+is chosen by the caller.
+
+**Store**: the files a run directory accumulates while tasks run, from which everything else is
+rebuilt: `records.csv`, `convergence.csv`, `categories.csv`, `draws/task_<id>.parquet`, the
+scorer inputs, `config.json`. Append-only and per task, so a killed job resumes and MC shards merge.
+
+**Scorer inputs**: the fields of a task's dataset row that its benchmark scorer reads, saved
+per task with lists intact: `answers`, `all_classes`, `task`, … for benchmarks; `gold_action`,
+`gold_reasoning` for agent turns. Not the `context`. Differs from `gold`, which is a single
+reference string (the first of `answers`, or an agent turn's whole completion) and too lossy to score with.
+
+**Score**: `primary_score` (and `error = 1 − primary_score`) for a config's greedy answer, from
+the dataset's own scorer on the scorer inputs. Sampled regime only. Computed when outputs are
+derived, so a different metric can be applied without rerunning.
+
+**Records**: the rows of `records.csv`, one per config in both regimes. Teacher-forced: one per
+(task, config, position); `full` written once per task. Sampled: one per (task, config[, span]).
+A config's own quantities (entropy `h` / `H_seq`, `ce`, cache length) are on its row;
+quantities that compare a `compressed@r` config against `full` (KL, IG) are on the compressed
+row only and NaN on `full`.
+
+**IG (information gain)**: compressed entropy minus full entropy for the same task (and, in
+teacher-forced, the same position): `IG = h_comp − h_full`, `IG_seq = H_seq,comp − H_seq,full`.
+Positive means compression made the model less certain. Sampled SE combines the two independent
+estimates: `sqrt(se_full² + se_comp²)`.
+
+**Reference cross-entropy (`ce`)**: teacher-forced only. The surprisal `−log₂ p(ref_i | x, ref_<i)`
+of the fixed reference token at each position. Sampled has none; its correctness signal is the
+score.
+
+**Derived outputs**: everything rebuilt from the store alone (no model, no dataset) at the end of
+a run or by a replot: `per_config.csv` (sampled only: records plus scorer inputs and scores),
+`comparison.csv`, `summary.csv`, the figures, and the `action/` and `reasoning/` subdirectories.
+
+**MC shard**: one of `n_mc_shards` jobs that each draw a disjoint slice of a config's
+`n_mc_samples`; merging pools their draws back into one estimate.

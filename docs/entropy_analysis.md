@@ -36,9 +36,10 @@ entry point is `python src/run_experiment.py ...`, run from `Caching/`.
 | :--------------------------------------- | :------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/run_experiment.py`                  | CLI                 | metric docstring, `main`                                                                                                                                                                                    |
 | `src/dataset/benchmark_tasks.py`         | benchmarks          | `Task`, `ANSWER_FIELD_REGISTRY`, `load_tasks`, `resolve_max_new_tokens`, `PRIMARY_METRIC`, `PERCENT_SCALE`, `flatten_metrics`, loogle helpers, `benchmark_metrics_aggregate`, `benchmark_score_per_example` |
-| `src/model_setup.py`                     | running the model   | `load_model_and_tokenizer`, `build_prompt_ids`, `SUPPORTED_PRESSES`, `HIDDEN_STATE_WINDOW_ATTRS`, `scoring_press`, `press_instance`, `build_comp_press`                                                     |
+| `src/model_setup.py`                     | prompts             | `build_prompt_ids`                                                                                                                                                                                         |
+| `src/compression.py`                     | running the model   | `load_model_and_tokenizer`, `SUPPORTED_PRESSES`, `PRESS_CONSTRUCTORS`, `HIDDEN_STATE_WINDOW_ATTRS`, `scoring_press`, `press_instance`, `build_press`, `CompressionPress` (shared with `KVPressLocalModel`) |
 | `src/teacher_forced_run.py`              | TF run              | `generate_reference`, `get_reference_ids`, `run_teacher_forced_task`, `process_teacher_forced_task`, `run_teacher_forced_tasks`                                                                             |
-| `src/sampled_run.py`                     | sampled run         | `PrefilledPrompt` + prefill helpers, `run_sampled_task`/`sample_chunk`, KL scoring passes, `supports_KL_rb`, `greedy_generate_output`, `process_task_sampled`, `run_sampled_tasks`                          |
+| `src/sampled_run.py`                     | sampled run         | `PrefilledPrompt` + prefill helpers, `run_sampled_task`/`sample_chunk`, KL scoring passes, `supports_KL_rb`, `decoding.decode`, `process_task_sampled`, `run_sampled_tasks`                          |
 | `src/output/teacher_forced_aggregate.py` | TF aggregation      | `METRIC_COLUMNS`, `TF_*` constants, `CANONICAL_METRIC_NAMES`, `aggregate_teacher_forced_task_metrics`, `build_tf_comparison`, `build_tf_per_config`                                                         |
 | `src/output/sampled_aggregate.py`        | sampled aggregation | `build_sampled_comparison`, `aggregate_sampled`                                                                                                                                                             |
 | `src/output/write_run_outputs.py`        | writing outputs     | TF and sampled CSV/figure writers, `summarize_*_run`, `load_sampled_records`, `write_draws`, `write_run_config`, `add_folder_log_handler`                                                                   |
@@ -75,7 +76,7 @@ slurm scripts that launch `mini` also export `PYTHONPATH=src`, because mini-swe-
 
 Where they live now:
 - `teacher_forced_aggregate`: `METRIC_COLUMNS`, `TF_*` and `CANONICAL_METRIC_NAMES`.
-- `model_setup`: `SUPPORTED_PRESSES` and `HIDDEN_STATE_WINDOW_ATTRS`.
+- `compression`: `SUPPORTED_PRESSES`, `PRESS_CONSTRUCTORS` and `HIDDEN_STATE_WINDOW_ATTRS`.
 - `benchmark_tasks`: `ANSWER_FIELD_REGISTRY`, `DEFAULT_MAX_NEW_TOKENS`, `PRIMARY_METRIC` and `PERCENT_SCALE`.
 - `agent_utils`: `AGENT_METRICS`.
 
@@ -83,7 +84,7 @@ Where they live now:
 | :-------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `METRIC_COLUMNS`            | `["h_full","h_comp","IG","KL","ce_full","ce_comp"]`                                                                                                                                                                                                   | stage-1/stage-2 TF aggregation in `aggregate_teacher_forced_task_metrics`, `build_tf_comparison`. `excess_ce` is _not_ in it; it is derived after aggregation.                                                   |
 | `SUPPORTED_PRESSES`         | `("streaming_llm","random","snapkv","knorm","tova","expected_attention","keydiff")`                                                                                                                                                                   | `assert` in `main` before the model loads. Comment explains the exclusions (decoding*\*/cam*\_/merging\_\_ would be double-wrapped; observed_attention needs eager attention; kvzip compresses on context exit). |
-| `HIDDEN_STATE_WINDOW_ATTRS` | `{"snapkv":"window_size","expected_attention":"n_sink"}`                                                                                                                                                                                              | `build_comp_press`: sizes the `DecodingPress` hidden-state buffer and raises if the interval does not exceed the window.                                                                                         |
+| `HIDDEN_STATE_WINDOW_ATTRS` | `{"snapkv":"window_size","expected_attention":"n_sink"}`                                                                                                                                                                                              | `build_press`: sizes the `DecodingPress` hidden-state buffer and raises if the interval does not exceed the window.                                                                                         |
 | `TF_AGGREGATIONS`           | `("mean","sum")`                                                                                                                                                                                                                                      | order of blocks in `comparison.csv`/`summary.csv` and of figure variants.                                                                                                                                        |
 | `TF_POSITION_AGGREGATION`   | `{"mean":"mean_over_positions","sum":"sum_over_positions"}`                                                                                                                                                                                           | value of the `aggregation` column.                                                                                                                                                                               |
 | `TF_UNITS`                  | `{"mean":"bits/token","sum":"bits/sequence"}`                                                                                                                                                                                                         | axis labels only.                                                                                                                                                                                                |
@@ -145,7 +146,7 @@ Everything in this section executes regardless of A1–A4. Changing any of it af
 16. `--merge_from` (a glob) calls `mc_shards.merge_shard_outputs(...)` into `out_dir` first (§6.4).
 17. Resume: if `out_dir/records.csv` exists, read its `task_id` column (as `str`) and drop those tasks. The key is `task_id` only (Q12). With `--merge_from`, any task still left is dropped with a warning instead of being run.
 18. Only if tasks remain:
-    - `model_setup.load_model_and_tokenizer(model, device)`:
+    - `compression.load_model_and_tokenizer(model, device)`:
       - `device` `None`/`"auto"` picks `cuda` > `mps` > `cpu`.
       - `"cuda"` loads `bfloat16` with `device_map="auto"`, sharding the decoder layers across all visible GPUs.
       - Any other device loads the whole model there, in `float16` on mps and `float32` otherwise.
@@ -204,7 +205,9 @@ It warns, but does not fail, if tasks disagree (S13) and if `resolved < max_refe
 
 `ContextTooLong` is raised only on the agent path; QA prompts are never rejected.
 
-### 2.6 Press construction — `press_instance`, `scoring_press`, `build_comp_press` (`model_setup`)
+### 2.6 Press construction — `press_instance`, `scoring_press`, `build_press` (`compression`)
+
+Since 2026-10-22 this lives in `src/compression.py`, shared with `KVPressLocalModel`. Presses come from its own `PRESS_CONSTRUCTORS` table (the registry's values, e.g. `expected_attention` = `AdaKVPress(ExpectedAttentionPress(epsilon=1e-2))`) instead of `deepcopy(PRESS_REGISTRY[...])`, and `build_press` returns a `CompressionPress(press, decode_time_eviction)` instead of a tuple.
 
 `scoring_press(press)` = `getattr(press, "press", press)` unwraps one adapter level. For `expected_attention`, the registry entry is an `AdaKVPress` wrapping `ExpectedAttentionPress`. `adakv_press.py` defines only a `compression_ratio` property, with no `n_sink`/`window_size` (verified by grep in run 2).
 
@@ -213,7 +216,7 @@ It warns, but does not fail, if tasks disagree (S13) and if `resolved < max_refe
 - sets `press.compression_ratio = ratio`;
 - sets `n_sink` on `scoring_press(press)` if it has that attribute.
 
-`build_comp_press(press_name, ratio, n_sink, prompt_length, decoding_compression_interval, decoding_target_size) -> (press, decode_time_eviction: bool)`:
+`build_press(press_name, ratio, n_sink, prompt_length, decoding_compression_interval, decoding_target_size) -> CompressionPress(press, decode_time_eviction)`:
 
 1. `prefill_press = press_instance(press_name, ratio, n_sink)`.
 2. **Divergence point A2**: `if decoding_compression_interval is None or ratio == 0.0: return prefill_press, False`. The `ratio == 0.0` arm is dead in practice, because both callers skip ratio 0.0 before calling.
@@ -262,7 +265,7 @@ The taxonomy is `Taxonomy.load(path)` if a path was given, else a fresh in-memor
 4. `span_labels = token_span_labels(tokenizer, reference_ids[0].tolist())` if `task.messages is not None`, else `None`. This is a list of `ref_len` strings from `SPANS`; `span_labels[i]` labels token `ref[i]`.
 5. `full = run_teacher_forced_task(model, prompt_ids, reference_ids, press=None)`. This is **always the batched branch**.
 6. For each `ratio` in `compression_ratios`, skipping `0.0`:
-   - `press, decode_per_token = build_comp_press(...)`;
+   - `press, decode_per_token = build_press(...)`;
    - `compressed = run_teacher_forced_task(..., press=press, decode_per_token=decode_per_token)`;
    - `df = compute_sequence_metrics(full, compressed, reference_ids)`;
    - then add the `span` (agent only), `ratio`, `task_id`, `cache_seq_length_full` and `cache_seq_length_comp` columns.
@@ -353,7 +356,7 @@ The split since 2026-10-14:
 1. Setup:
    - `grid = convergence_grid or default_convergence_grid(n_mc_samples)`, checked with `check_convergence_grid`.
    - `prompt_ids = build_prompt_ids(...)`.
-   - `eos_token_id = tokenizer.eos_token_id` (a single int; falls back to `model.config.eos_token_id`) (S9).
+   - `stop_ids = decoding.stop_token_ids(model, tokenizer)` (since 2026-10-22; before, a single `tokenizer.eos_token_id`, S9).
    - `gold = task.answer or ""`.
    - `is_agent = task.messages is not None`; `categorize = classify_fn is not None and is_agent`.
 2. Batch sizes:
@@ -366,7 +369,7 @@ The split since 2026-10-14:
 6. `full_span_masks = sampled_span_masks(tokenizer, full_sampled.sequences, full_sampled.lengths)` if agent, else `None`.
 7. `del full_prefilled`, **only if `compute_sequence_KL` is off**. The RB-KL pass walks the full cache alongside each ratio's.
 8. For each `ratio != 0.0`:
-   1. `press, decode_time_eviction = build_comp_press(...)`.
+   1. `press, decode_time_eviction = build_press(...)`.
    2. `prefilled = prefill_prompt(model, prompt_ids, press)`: one prefill per ratio, shared by the KL scoring, sampling and greedy passes.
    3. If `compute_sequence_KL`, score `full`'s draws under this ratio:
       - If `supports_KL_rb(press, decode_time_eviction)` (prefill-only **and** not `AdaKVPress`): `comp_steps, step_KL = score_sequences_KL_rb(model, full_prefilled, prefilled, full_sampled.sequences, full_sampled.lengths, press, ...)`. This is one side-by-side pass yielding the compressed per-step log-probs *and* the per-step KL of the whole distributions (§4.4).
@@ -405,12 +408,12 @@ Conditioning:
 
 ### 4.3 `run_sampled_task` → `sample_chunk`
 
-`run_sampled_task(model, prompt, press, n_samples, max_new_tokens, eos_token_id, mc_batch_size, oom_label)`:
+`run_sampled_task(model, prompt, press, n_samples, max_new_tokens, stop_ids, mc_batch_size, oom_label)`:
 - Runs `run_chunks_with_backoff(n_samples, mc_batch_size, lambda start, size: sample_chunk(...))`, with OOM halving as in §4.1.
 - With one chunk, returns it as is.
 - With several, it concatenates `surprisal` and `lengths`, right-pads `sequences` (zeros) and `step_logp`/`step_entropy` (zeros) to the widest chunk, and takes `cache_seq_length = outs[0].cache_seq_length`.
 
-`sample_chunk(model, prefilled, press, n_samples, max_new_tokens, eos_token_id) -> SampledOutput`:
+`sample_chunk(model, prefilled, press, n_samples, max_new_tokens, stop_ids) -> SampledOutput`:
 
 - Starts with `cache, next_logits = replicate_prefill(prefilled, n_samples)`.
 - Inside `press(model)` it sets up `seq_logp`, f32 zeros of shape `(n,)`; `lengths`, int64 `(n,)`; and `active`, bool ones `(n,)`. Then, per step `i in range(max_new_tokens)`:
@@ -420,7 +423,7 @@ Conditioning:
   4. Accumulate:
      - `step_logps.append(step_logp * active)`;
      - `step_entropies.append(entropy_nats(log_softmax(next_logits.double())) * active)`: the RB term, float64, no extra forward;
-     - `seq_logp += step_logp * active`; `lengths += active`; `active &= next_token != eos_token_id`;
+     - `seq_logp += step_logp * active`; `lengths += active`; `active &= ~isin(next_token, stop_ids)`;
      - `break` if no row is still active.
   5. `position_ids = full((n,1), prompt_length + i)`; `outputs = model(next_token[:,None], past_key_values=cache, position_ids=...)`; `next_logits = outputs.logits[:, -1, :]`.
 - Returns `SampledOutput` with:
@@ -471,7 +474,10 @@ Conditioning:
   - A decode-time press would also prune the full cache.
   - `AdaKVPress` leaves `masked_key_indices` on the attention modules, which the full forward would also pick up.
 
-### 4.5 `greedy_generate_output`
+### 4.5 `decoding.decode` (formerly `decoding.decode`)
+
+Since 2026-10-22 this is `decoding.decode`, which the live agent (`KVPressLocalModel`) also decodes with; greedy by default, with optional `do_sample`/`temperature`/`top_p` for the agent. It stops on any of `decoding.stop_token_ids` (S9 resolved) and returns `DecodedOutput(token_ids, stopped, cache_seq_length)`.
+
 
 - Starts with `replicate_prefill(prefilled, 1)`.
 - Inside `press(model)`: `next_token = next_logits.argmax(-1)`. If it equals `eos_token_id` it **breaks before appending**; otherwise it appends the token and feeds it at `position_ids = prompt_length + i`.
@@ -590,10 +596,10 @@ The other per-task outputs:
 | Axis               | Function                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Selector                                                                                             | First line that differs                                                                                                                                                                                                                                                         |
 | :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | A1 regime          | `main`                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `if not teacher_forcing:`                                                                            | `run_sampled_tasks(...)` / `summarize_sampled_run(...)` vs `run_teacher_forced_tasks(...)` / `summarize_teacher_forced_run(...)`. Everything above it (§2.1 steps 1–18) is shared.                                                                                              |
-| A2 timing, TF      | `build_comp_press` then `run_teacher_forced_task`                                                                                                                                                                                                                                                                                                                                                                                                             | `decoding_compression_interval is None` → `(bare press, False)`; else `(PrefillDecodingPress, True)` | in `run_teacher_forced_task`: `if press is not None and decode_per_token:` — per-token loop inside the press context vs one batched forward after it.                                                                                                                           |
-| A2 timing, sampled | `build_comp_press`, then `process_task_sampled`                                                                                                                                                                                                                                                                                                                                                                                                               | same                                                                                                 | `if supports_KL_rb(press, decode_time_eviction):` — decode-time runs take the single-cache naive KL pass and get NaN `KL_seq_rb`. The decode loops themselves do not differ; the eviction difference lives in `PrefillDecodingPress.forward_hook` vs `BasePress.forward_hook`. |
+| A2 timing, TF      | `build_press` then `run_teacher_forced_task`                                                                                                                                                                                                                                                                                                                                                                                                             | `decoding_compression_interval is None` → `(bare press, False)`; else `(PrefillDecodingPress, True)` | in `run_teacher_forced_task`: `if press is not None and decode_per_token:` — per-token loop inside the press context vs one batched forward after it.                                                                                                                           |
+| A2 timing, sampled | `build_press`, then `process_task_sampled`                                                                                                                                                                                                                                                                                                                                                                                                               | same                                                                                                 | `if supports_KL_rb(press, decode_time_eviction):` — decode-time runs take the single-cache naive KL pass and get NaN `KL_seq_rb`. The decode loops themselves do not differ; the eviction difference lives in `PrefillDecodingPress.forward_hook` vs `BasePress.forward_hook`. |
 | A3 task source     | `main` (ad-hoc, `dataset_key`, `run_label`); `load_tasks` (`if trajectory_path is not None` first, then `dataset_path`, then HF); `build_prompt_ids` (`if task.messages is not None`); `get_reference_ids` (answer_ids > answer > generate); `process_teacher_forced_task` (`span_labels` iff `messages`); `process_task_sampled` (`is_agent`, `categorize`, span masks); `write_sampled_run_outputs` (`primary_metric`, `spans_present`)                     | as listed                                                                                            | as listed                                                                                                                                                                                                                                                                       |
-| A4 press           | `press_instance` (registry lookup), `build_comp_press` (`HIDDEN_STATE_WINDOW_ATTRS`, `expected_attention` warning), `supports_KL_rb` (`AdaKVPress` → no RB-KL), `write_teacher_forced_outputs` (`if press_name == "streaming_llm"` gates `plot_cache_composition`)                                                                                                                                                                                         | `press_name`                                                                                         | as listed; no estimator branches on the press.                                                                                                                                                                                                                                  |
+| A4 press           | `press_instance` (registry lookup), `build_press` (`HIDDEN_STATE_WINDOW_ATTRS`, `expected_attention` warning), `supports_KL_rb` (`AdaKVPress` → no RB-KL), `write_teacher_forced_outputs` (`if press_name == "streaming_llm"` gates `plot_cache_composition`)                                                                                                                                                                                         | `press_name`                                                                                         | as listed; no estimator branches on the press.                                                                                                                                                                                                                                  |
 
 ---
 
@@ -658,7 +664,7 @@ It also reads `convergence.csv` (`read_write_convergence.read_convergence`, de-d
    - `KL_seq, KL_seq_se`;
    - the RB counterparts `H_seq_rb_full/comp`, `H_seq_rb_se_full/comp`, `IG_seq_rb`, `IG_seq_rb_se`, `KL_seq_rb`, `KL_seq_rb_se`;
    - `H_cat_full, H_cat_comp, IG_cat, KL_cat`, NaN when not categorizing;
-   - `confidence_full, confidence_comp, score_full, score_comp`, and `delta_score` (= `score_comp − score_full`).
+   - `confidence_full, confidence_comp, primary_score_full, primary_score_comp`, and `delta_primary_score` (= `primary_score_comp − primary_score_full`).
 7. **`summary.csv`** comes from `summary, bin_tables, eces, metric_columns = aggregate_sampled(per_config, dataset_key, compute_bertscore, n_ece_bins, ece_bin_strategy)`: one row per `config_label`, in file order (groupby with `sort=False`). Columns:
    - `regime, config_label, kv_caching, ratio`;
    - `n_tasks`: rows in the group;
@@ -738,7 +744,7 @@ It also reads `convergence.csv` (`read_write_convergence.read_convergence`, de-d
 | `score_sequences_under_press`                        | `(N, T')` nats (`per_step=True`, as the pipeline calls it)                                                         | `sampled_run.score_chunk`                                   |
 | `score_sequences_KL_rb`                              | `((N, T') float32 nats, (N, T') float64 nats)`                                                                     | `sampled_run.score_KL_rb_chunk`                             |
 | span masks                                           | `{span: (N, T_max) bool}`                                                                                          | `agent_utils.sampled_span_masks`                            |
-| `greedy_generate_output`                             | `(gen_len,)` int64, CPU                                                                                            | `sampled_run.greedy_generate_output`                        |
+| `decoding.decode`                             | `(gen_len,)` int64, CPU                                                                                            | `sampled_run.decoding.decode`                        |
 
 ---
 
@@ -747,13 +753,12 @@ It also reads `convergence.csv` (`read_write_convergence.read_convergence`, de-d
 - Module docstring "Two axes: regime, kv_caching" — `kv_caching` is a within-run sweep; the run-level axes are A1–A4 (S1).
 - Module docstring `ce_full(t) = -log2 p_full(o_t)` "surprisal of the gold token" — the code scores row `t` (which predicts `o_{t+1}`) against `o_t` (S2, §3.3). The author's own `--what is this?` annotations sit on exactly these lines.
 - Module docstring "Decode-time eviction ... can evict tokens from the reference sequence" — under `streaming_llm` the decode-time press evicts the oldest non-sink entries, i.e. the prompt, first (Q4, §2.6).
-- Module docstring lists `comparison.csv` sampled columns as `primary_score_full/primary_score_comp`; the code writes `score_full/score_comp/delta_score` (`build_sampled_comparison`).
 - Module docstring says TF `per_config.csv` holds `H_mean, ce_mean`; the code writes `h_mean, ce_mean` (`build_tf_per_config`).
 - Module docstring sampled `per_config.csv` lists `correct`; no such column is written (`sampled_config_metrics`).
 - `main` docstring: "`ece_metric` is the fallback primary metric for local/ad-hoc data" — numerically it is not; `benchmark_score_per_example` returns `rouge-1` for `dataset_key=None` before reading `primary` (S6).
 - `main` docstring: "every metric [is] unchanged by `press_name`" — `cache_seq_length_comp` is not (S4), and `KL_seq_rb` is NaN for `expected_attention` (`supports_KL_rb`).
 - `run_sampled_task` docstring: "press is kept active through prefill _and_ the whole sampling loop" — true as a context manager, but a bare (prefill-only) press is a no-op in decode by `BasePress.forward_hook`'s phase test; only `PrefillDecodingPress` acts there.
-- `build_comp_press` docstring: "ratio=0.0 always disables eviction entirely" — true, but unreachable from both callers, which skip 0.0 first.
+- `build_press` docstring: "ratio=0.0 always disables eviction entirely" — true, but unreachable from both callers, which skip 0.0 first.
 - `usage.md` examples use `--ece_metric action_f1` on agent runs; nothing enforces it (S7).
 
 ---
@@ -765,10 +770,10 @@ Numbering continues the README's cross-cutting list. The README's `Q*`/`S*` rema
 - **EA-Q1** (`build_prompt_ids`, QA path): `max_context_length` clips only the `context` ids, then decodes and re-encodes them inside the chat template with the question appended. Is the intent "context ≤ N tokens" (current) or "prompt ≤ N tokens" (what the agent path enforces via `ContextTooLong`)?
 - **EA-Q2** (`process_teacher_forced_task`, `run_teacher_forced_task`): under `tf_decode`, `full` is scored by one batched forward over `ref_len` tokens while `compressed@r` is scored token by token.
   - In fp16/bf16 the two paths need not agree bit for bit, even with an identical cache.
-  - No ratio-0 decode control exists: 0.0 is skipped, and `build_comp_press` returns a bare press for it.
+  - No ratio-0 decode control exists: 0.0 is skipped, and `build_press` returns a bare press for it.
 
   Has the numerical floor of `KL`/`IG` between the batched and per-token paths been measured, or should `full` also be scored per token when `decode_per_token` is on?
-- **EA-Q3** (`sample_chunk`, `greedy_generate_output`): draws that reach `max_new_tokens` without EOS contribute the surprisal of a truncated prefix (no `p(EOS)` term), while draws that stop early include it. Also, `mean_length` counts EOS but `greedy_length` excludes it.
+- **EA-Q3** (`sample_chunk`, `decoding.decode`): draws that reach `max_new_tokens` without EOS contribute the surprisal of a truncated prefix (no `p(EOS)` term), while draws that stop early include it. Also, `mean_length` counts EOS but `greedy_length` excludes it.
   - Is `H_seq` meant to be the entropy of the length-`max_new_tokens`-truncated continuation distribution?
   - Is the EOS asymmetry between `mean_length` and `greedy_length` intended?
 - **EA-Q4** (`process_task_sampled`): for an agent compressed config, the span `H_seq` rows use masks over that config's _own_ draws, while the span `KL_seq` uses masks over `full`'s draws. Both are documented in comments; is it intended that the two span numbers on one row describe different sequence sets?
@@ -778,7 +783,7 @@ Numbering continues the README's cross-cutting list. The README's `Q*`/`S*` rema
   - If the clamp cuts inside or before the action fence, what should the span labels be?
   - Is `--max_reference_tokens 256` compatible with the agent budget `max(len//4)+20` (Q15)?
 - **EA-Q8** (`generate_reference`): `model.generate(do_sample=False)` inherits the model's `generation_config` (possibly a multi-id `eos_token_id` list, repetition penalties, etc.), while the sampled loops stop only on the single `tokenizer.eos_token_id`. Is the TF "generated" reference meant to follow the same stopping rule as the sampled draws?
-- **EA-Q9** (`build_comp_press`): `decoding_target_size or ...` treats an explicit `--decoding_target_size 0` as unset. Intended?
+- **EA-Q9** (`build_press`): `decoding_target_size or ...` treats an explicit `--decoding_target_size 0` as unset. Intended?
 - **EA-Q10** (`write_sampled_run_outputs`): `per_config.csv` gains every `Task.raw` column via the merge (for agent runs: `turn, completion, gold_action, gold_reasoning, logged_prompt_length, max_new_tokens`; for longbench: `answers, all_classes, length, dataset, …`). Is that meant to be part of the published per-config artifact, given `replot_sampled.py` reads it back?
 - **EA-Q11** (`PRIMARY_METRIC["longbench-v2"] = "average"`): `longbench-v2` is not in `PERCENT_SCALE`. Is its `average` on a 0–1 scale, so that `error = 1 - primary_score` and the ECE bins are valid?
 
@@ -794,7 +799,7 @@ Numbering continues the README's cross-cutting list. The README's `Q*`/`S*` rema
 - **EA-S3** — **resolved.** It was: no `drop_duplicates` on the TF `records.csv`. `summarize_teacher_forced_run` now de-duplicates on `(task_id, ratio, position)`, keeping the last write and warning.
 - **EA-S4** (`write_sampled_run_outputs` vs `write_sampled_outputs`): the top-level writer calls `plot_sampled_distortion(comparison, out_dir)` under `if compute_sequence_KL:` with no `comparison.empty` guard, while `write_sampled_outputs` guards on `not comparison.empty`. A run with `--compression_ratios "[0.0]"` reaches the top-level call with an empty frame. Whether it raises depends on `plot_sampled_distortion` (to be checked in the `entropy_plots.md` doc).
 - **EA-S5** (`main` defaults): `--dataset loogle --data_dir shortdep_qa --compute_bertscore True --n_mc_samples 200`. A bare `python src/run_experiment.py --teacher_forcing False` therefore samples 200 rows per config (chunked by `mc_batch_size_for_context` under `mc_auto_batch`) and, at the end, downloads and runs roberta-large BERTScore. Surprising for a default; the smoke commands in `usage.md` all pass `--compute_bertscore False`.
-- **EA-S6** (`build_comp_press`): `getattr(prefill_press, "n_sink", 0)` on the outer press yields 0 for `expected_attention` (verified: `AdaKVPress` has no `n_sink`), so `target_size` can be as low as 1.
+- **EA-S6** (`build_press`): `getattr(prefill_press, "n_sink", 0)` on the outer press yields 0 for `expected_attention` (verified: `AdaKVPress` has no `n_sink`), so `target_size` can be as low as 1.
   - `DecodingPress.forward_hook` also fires on `q_len >= target_size`, so a `target_size` of 1 compresses on **every** decode step, regardless of `--decoding_compression_interval`.
   - For non-sink presses this happens whenever `int(prompt_length * (1 - ratio)) <= 1`.
 

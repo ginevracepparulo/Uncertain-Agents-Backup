@@ -33,7 +33,7 @@ def test_scoring_pass_reproduces_sampling_logprobs(unit_test_model, prompt_ids):
     """Re-scoring full's own draws with no press must return the sampling pass's log-probs."""
     torch.manual_seed(0)
     sampled = run_sampled_task(
-        unit_test_model, prompt_ids, press=None, n_samples=8, max_new_tokens=12, eos_token_id=-1
+        unit_test_model, prompt_ids, press=None, n_samples=8, max_new_tokens=12, stop_ids=()
     )
     logp = score_sequences_under_press(
         unit_test_model, prompt_ids, sampled.sequences, sampled.lengths, press=None
@@ -45,7 +45,7 @@ def test_self_kl_is_zero(unit_test_model, prompt_ids):
     """KL(p || p) == 0: the estimator must not manufacture divergence out of the same model."""
     torch.manual_seed(0)
     sampled = run_sampled_task(
-        unit_test_model, prompt_ids, press=None, n_samples=8, max_new_tokens=12, eos_token_id=-1
+        unit_test_model, prompt_ids, press=None, n_samples=8, max_new_tokens=12, stop_ids=()
     )
     logp = score_sequences_under_press(
         unit_test_model, prompt_ids, sampled.sequences, sampled.lengths, press=None
@@ -59,7 +59,7 @@ def test_sequences_shape_and_length_masking(unit_test_model, prompt_ids):
     """`sequences` must be (n_samples, T_max) with every row's length inside that window."""
     torch.manual_seed(0)
     sampled = run_sampled_task(
-        unit_test_model, prompt_ids, press=None, n_samples=8, max_new_tokens=12, eos_token_id=-1
+        unit_test_model, prompt_ids, press=None, n_samples=8, max_new_tokens=12, stop_ids=()
     )
     assert sampled.sequences.shape[0] == 8
     assert sampled.sequences.shape[1] == sampled.lengths.max().item()
@@ -110,7 +110,7 @@ def test_chunked_sampling_preserves_shapes_and_alignment(unit_test_model, prompt
     torch.manual_seed(0)
     sampled = run_sampled_task(
         unit_test_model, prompt_ids, press=None, n_samples=10, max_new_tokens=12,
-        eos_token_id=-1, mc_batch_size=4,
+        stop_ids=(), mc_batch_size=4,
     )
     assert sampled.surprisal.shape == (10,)
     assert sampled.lengths.shape == (10,)
@@ -129,7 +129,7 @@ def test_scoring_chunk_size_does_not_change_results(unit_test_model, prompt_ids)
     """Re-scoring is deterministic, so its chunking must be exactly invariant."""
     torch.manual_seed(0)
     sampled = run_sampled_task(
-        unit_test_model, prompt_ids, press=None, n_samples=8, max_new_tokens=12, eos_token_id=-1
+        unit_test_model, prompt_ids, press=None, n_samples=8, max_new_tokens=12, stop_ids=()
     )
     press = StreamingLLMPress(compression_ratio=0.5, n_sink=4)
     whole = score_sequences_under_press(
@@ -145,7 +145,7 @@ def test_compression_moves_the_estimate(unit_test_model, prompt_ids):
     """Scoring under an evicting press must change the log-probs, so KL becomes non-degenerate."""
     torch.manual_seed(0)
     sampled = run_sampled_task(
-        unit_test_model, prompt_ids, press=None, n_samples=8, max_new_tokens=12, eos_token_id=-1
+        unit_test_model, prompt_ids, press=None, n_samples=8, max_new_tokens=12, stop_ids=()
     )
     press = StreamingLLMPress(compression_ratio=0.5, n_sink=4)
     logp = score_sequences_under_press(unit_test_model, prompt_ids, sampled.sequences, sampled.lengths, press)

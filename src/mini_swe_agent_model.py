@@ -16,7 +16,7 @@ in a YAML config passed to `mini`:
 
     model_class: mini_swe_agent_model.KVPressLocalModel
     model_name: unsloth/Llama-3.2-1B-Instruct
-    press_name: streaming_llm                # any key of PRESS_FACTORY
+    press_name: streaming_llm                # any of compression.SUPPORTED_PRESSES
     compression_ratio: 0.5                   # 0.0 = full attention
     n_sink: 4
     decoding_compression_interval: 4         # omit for prefill-only compression
@@ -75,46 +75,17 @@ MSWEA_SILENT_STARTUP=1 .venv/bin/mini -y \
 import dataclasses
 import json
 import logging
-import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer, DynamicCache
 
-from kvpress import (
-    AdaKVPress,
-    DecodingPress,
-    ExpectedAttentionPress,
-    KeyDiffPress,
-    KnormPress,
-    PrefillDecodingPress,
-    RandomPress,
-    SnapKVPress,
-    StreamingLLMPress,
-    TOVAPress,
-)
-
-# The presses vetted for this prefill + decode pattern, matching
-# src/run_experiment.py's SUPPORTED_PRESSES so a live agent run and the replay
-# analysis of its trajectory can use the same policy. Constructors rather than shared
-# instances: a press is stateful, and _build_press runs once per turn.
-PRESS_FACTORY = {
-    "streaming_llm": StreamingLLMPress,
-    "random": RandomPress,
-    "snapkv": SnapKVPress,
-    "knorm": KnormPress,
-    "tova": TOVAPress,
-    "keydiff": KeyDiffPress,
-    "expected_attention": lambda **kw: AdaKVPress(ExpectedAttentionPress(**kw)),
-}
-
-# Presses that score from a window of decode-time hidden states rather than from keys alone;
-# they need that window kept in DecodingPress's buffer. Mirrors run_experiment.py's
-# HIDDEN_STATE_WINDOW_ATTRS.
-HIDDEN_STATE_WINDOW_ATTRS = {"snapkv": "window_size", "expected_attention": "n_sink"}
+# The model is loaded, its press built and each turn decoded by the same code the experiments
+# use, so a live agent run and the entropy analysis of its trajectory evict and decode alike.
+from compression import build_press, load_model_and_tokenizer
+from decoding import decode, stop_token_ids
 
 logger = logging.getLogger(__name__)
 
@@ -149,22 +120,6 @@ class KVPressLocalModelConfig:
     cost_per_call: float = 0.0
 
 
-def _press_instance(press_name: str, ratio: float, n_sink: int):
-    """A fresh press at `ratio`, with `n_sink` applied only where the press has it.
-
-    Mirrors model_setup.py's `press_instance`, including resolving through a wrapper
-    (`expected_attention` is an AdaKVPress around the real scorer, which proxies
-    compression_ratio but not n_sink).
-    """
-    assert press_name in PRESS_FACTORY, f"press_name must be one of {sorted(PRESS_FACTORY)}, got {press_name!r}"
-    press = PRESS_FACTORY[press_name](compression_ratio=ratio)
-    scorer = getattr(press, "press", press)
-    if hasattr(scorer, "n_sink"):
-        scorer.n_sink = n_sink
-    return press
-
-
-
 class KVPressLocalModel:
     """
     Drop-in local replacement for mini-swe-agent's text-based models: runs a HF model
@@ -185,32 +140,10 @@ class KVPressLocalModel:
             logger.info(f"Ignoring config keys not used by KVPressLocalModel: {sorted(ignored)}")
         self.config = KVPressLocalModelConfig(**{k: v for k, v in kwargs.items() if k in known_fields})
 
-        # Mirrors src/model_setup.py's `load_model_and_tokenizer`: "cuda" (the
-        # default on a CUDA machine) or "auto" shards the decoder layers across every visible
-        # GPU, a specific device ("cuda:1", "mps", "cpu") loads the whole model there.
-        device = self.config.device
-        if device is None or device == "auto":
-            if torch.cuda.is_available():
-                device = "cuda"
-            elif torch.backends.mps.is_available():
-                device = "mps"
-            else:
-                device = "cpu"
-
-        local = os.environ.get("KVPRESS_LOCAL_MODEL") == "1"  # weights from $HF_HOME only, see run_experiment
-        self.tokenizer = AutoTokenizer.from_pretrained(self.config.model_name, local_files_only=local)
-        if device == "cuda":
-            self.model = AutoModelForCausalLM.from_pretrained(
-                self.config.model_name, torch_dtype=torch.bfloat16, device_map="auto", local_files_only=local
-            )
-        else:
-            dtype = {"cuda": torch.bfloat16, "mps": torch.float16}.get(device.split(":")[0], torch.float32)
-            self.model = AutoModelForCausalLM.from_pretrained(
-                self.config.model_name, torch_dtype=dtype, local_files_only=local
-            ).to(device)
-        self.model.eval()
+        self.model, self.tokenizer = load_model_and_tokenizer(self.config.model_name, self.config.device)
         # Where inputs go: the embedding's device, the first GPU when sharded.
         self.device = self.model.device
+        self.stop_ids = stop_token_ids(self.model, self.tokenizer)
 
         self._turn = 0
         self._cost = 0.0
@@ -218,81 +151,44 @@ class KVPressLocalModel:
             Path(self.config.log_path).parent.mkdir(parents=True, exist_ok=True)
 
     def _build_press(self, prompt_length: int):
-        """Mirrors src/model_setup.py's `build_comp_press`, so a live agent run
-        and the replay analysis of its trajectory evict on the same rule.
-
-        ratio=0.0 always disables eviction entirely, at both prefill and decode: otherwise
-        a decode-time target_size of prompt_length would still trim the cache once it grew
-        past the original prompt.
-        """
-        ratio = self.config.compression_ratio
-        press_name, n_sink = self.config.press_name, self.config.n_sink
-        prefill_press = _press_instance(press_name, ratio, n_sink)
-        if self.config.decoding_compression_interval is None or ratio == 0.0:
-            return prefill_press
-
-        target_size = self.config.decoding_target_size or max(
-            getattr(prefill_press, "n_sink", 0) + 1, int(prompt_length * (1 - ratio))
-        )
-        window_attr = HIDDEN_STATE_WINDOW_ATTRS.get(press_name)
-        window = getattr(getattr(prefill_press, "press", prefill_press), window_attr, 0) if window_attr else 0
-        if window and self.config.decoding_compression_interval <= window:
-            raise ValueError(
-                f"press_name {press_name} scores over a {window}-step hidden-state window, so "
-                f"decoding_compression_interval must exceed {window} (got "
-                f"{self.config.decoding_compression_interval})"
-            )
-        decode_press = DecodingPress(
-            base_press=_press_instance(press_name, 0.0, n_sink),
-            compression_interval=self.config.decoding_compression_interval,
-            target_size=target_size,
-            hidden_states_buffer_size=self.config.decoding_compression_interval if window else 0,
-        )
-        return PrefillDecodingPress(prefilling_press=prefill_press, decoding_press=decode_press)
+        """The press for this turn, from `compression.build_press`: the same builder (and the
+        same press hyper-parameters) as the entropy analysis of this trajectory. ratio=0.0
+        disables eviction entirely, at both prefill and decode."""
+        return build_press(
+            self.config.press_name, self.config.compression_ratio, self.config.n_sink, prompt_length,
+            self.config.decoding_compression_interval, self.config.decoding_target_size,
+        ).press
 
     @torch.no_grad()
     def _generate(self, messages: list[dict]) -> tuple[str, list[int], int, int, str]:
         """Returns (completion_text, completion_ids, prompt_length, cache_seq_length, finish_reason).
 
-        Sampling params mirror litellm's model_kwargs passthrough: with do_sample=False
-        (default) the model decodes greedily and deterministically -- fine for measurement,
-        but a model that falls into a repetition rut can never escape it. Set do_sample=True
-        (optionally with temperature/top_p) to allow the model to break out, matching the
-        randomness a hosted API uses by default.
+        Decoded by `decoding.decode`, the loop the entropy pass decodes its greedy answer with,
+        so a turn's action under a press is exactly the `compressed@r` answer the analysis
+        scores. With do_sample=False (default) the model decodes greedily and deterministically
+        -- fine for measurement, but a model that falls into a repetition rut can never escape
+        it. Set do_sample=True (optionally with temperature/top_p) to let it break out. Only
+        the given temperature/top_p apply: unlike `generate`, the model's generation_config
+        sampling defaults (e.g. its top_k) are not.
+
+        `completion_ids` excludes the stop token that ended the turn, as for the entropy pass.
         """
         clean_messages = [{"role": m["role"], "content": m["content"]} for m in messages]
         text = self.tokenizer.apply_chat_template(clean_messages, add_generation_prompt=True, tokenize=False)
         prompt_ids = self.tokenizer.encode(text, return_tensors="pt", add_special_tokens=False).to(self.device)
         prompt_length = prompt_ids.shape[1]
 
-        gen_kwargs: dict[str, Any] = {
-            "max_new_tokens": self.config.max_new_tokens,
-            "do_sample": self.config.do_sample,
-        }
-        if self.config.do_sample:
-            # Only pass these when sampling, otherwise transformers warns they're ignored.
-            if self.config.temperature is not None:
-                gen_kwargs["temperature"] = self.config.temperature
-            if self.config.top_p is not None:
-                gen_kwargs["top_p"] = self.config.top_p
-
-        press = self._build_press(prompt_length)
-        cache = DynamicCache()
-        with press(self.model):
-            outputs = self.model.generate(input_ids=prompt_ids, past_key_values=cache, **gen_kwargs)
-        cache_seq_length = cache.get_seq_length()
-
-        generated_ids = outputs[0, prompt_length:]
+        decoded = decode(
+            self.model, prompt_ids, self._build_press(prompt_length), self.config.max_new_tokens, self.stop_ids,
+            do_sample=self.config.do_sample, temperature=self.config.temperature, top_p=self.config.top_p,
+        )
+        generated_ids = decoded.token_ids
         completion_text = self.tokenizer.decode(generated_ids, skip_special_tokens=True)
-
         # Match litellm's real finish_reason instead of hardcoding "stop": if generation ran
-        # out the token budget without emitting EOS, report "length" so the format-error
+        # out the token budget without a stop token, report "length" so the format-error
         # template can tell the model it was cut off rather than give a generic complaint.
-        eos_ids = self.model.generation_config.eos_token_id
-        if isinstance(eos_ids, int):
-            eos_ids = [eos_ids]
-        last_is_eos = len(generated_ids) > 0 and eos_ids is not None and generated_ids[-1].item() in eos_ids
-        finish_reason = "length" if (len(generated_ids) >= self.config.max_new_tokens and not last_is_eos) else "stop"
+        finish_reason = "stop" if decoded.stopped else "length"
+        cache_seq_length = decoded.cache_seq_length
 
         return completion_text, generated_ids.tolist(), prompt_length, cache_seq_length, finish_reason
 

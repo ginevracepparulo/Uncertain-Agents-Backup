@@ -3,7 +3,7 @@
 
 """
 Offline Monte Carlo study of the sampled regime's sequence-level estimators, from the per-draw
-terms a run saved to `draws/task_<id>.parquet` (`write_run_outputs.write_draws`). No inference.
+terms a run saved to `draws/task_<id>.parquet` (`RunDir.append_task`). No inference.
 
 Each estimator is a sample mean of i.i.d. per-draw terms, so its standard error at M draws is
 S / sqrt(M) exactly, with S the per-draw standard deviation -- nothing a resampling study could

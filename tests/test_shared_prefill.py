@@ -22,12 +22,12 @@ import torch
 
 from sampled_run import (
     PrefilledPrompt,
-    greedy_generate_output,
     prefill_prompt,
     replicate_prefill,
     run_sampled_task,
     score_sequences_under_press,
 )
+from decoding import decode
 from kvpress import StreamingLLMPress
 
 
@@ -53,10 +53,10 @@ def test_greedy_output_identical_to_inline_prefill(unit_test_model, prompt_ids, 
     position, a dropped sink token, a stale eviction -- changes the argmax and shows up as a
     different token sequence rather than a small numeric difference.
     """
-    inline = greedy_generate_output(unit_test_model, prompt_ids, press, max_new_tokens=16, eos_token_id=-1)
+    inline = decode(unit_test_model, prompt_ids, press, max_new_tokens=16, stop_ids=()).token_ids
 
     prefilled = prefill_prompt(unit_test_model, prompt_ids, press)
-    shared = greedy_generate_output(unit_test_model, prefilled, press, max_new_tokens=16, eos_token_id=-1)
+    shared = decode(unit_test_model, prefilled, press, max_new_tokens=16, stop_ids=()).token_ids
 
     assert torch.equal(inline, shared)
 
@@ -70,14 +70,14 @@ def test_prefill_survives_reuse_across_passes(unit_test_model, prompt_ids, press
     Re-running the same greedy decode has to give the same answer every time.
     """
     prefilled = prefill_prompt(unit_test_model, prompt_ids, press)
-    first = greedy_generate_output(unit_test_model, prefilled, press, max_new_tokens=16, eos_token_id=-1)
+    first = decode(unit_test_model, prefilled, press, max_new_tokens=16, stop_ids=()).token_ids
 
     # Interleave a batched sampling pass: it decodes from the same prefill at a different batch
     # size, which is exactly what `process_task_sampled` does between the greedy and KL passes.
     torch.manual_seed(0)
-    run_sampled_task(unit_test_model, prefilled, press, 4, 8, eos_token_id=-1)
+    run_sampled_task(unit_test_model, prefilled, press, 4, 8, stop_ids=())
 
-    second = greedy_generate_output(unit_test_model, prefilled, press, max_new_tokens=16, eos_token_id=-1)
+    second = decode(unit_test_model, prefilled, press, max_new_tokens=16, stop_ids=()).token_ids
     assert torch.equal(first, second)
 
 
@@ -158,8 +158,8 @@ def test_prompt_is_prefilled_once_per_press(unit_test_model, prompt_ids, press, 
 
     # Three passes over the same prefill, the sampling one deliberately chunked.
     torch.manual_seed(0)
-    sampled = run_sampled_task(unit_test_model, prefilled, press, 6, 8, eos_token_id=-1, mc_batch_size=2)
-    greedy_generate_output(unit_test_model, prefilled, press, max_new_tokens=8, eos_token_id=-1)
+    sampled = run_sampled_task(unit_test_model, prefilled, press, 6, 8, stop_ids=(), mc_batch_size=2)
+    decode(unit_test_model, prefilled, press, max_new_tokens=8, stop_ids=()).token_ids
     score_sequences_under_press(
         unit_test_model, prefilled, sampled.sequences, sampled.lengths, press, mc_batch_size=2
     )
@@ -193,6 +193,6 @@ def test_isinstance_guard_accepts_both_prompt_forms(unit_test_model, prompt_ids)
     """Raw token ids stay a valid argument, so existing callers and tests keep working."""
     assert not isinstance(prompt_ids, PrefilledPrompt)
     torch.manual_seed(0)
-    from_ids = run_sampled_task(unit_test_model, prompt_ids, None, 3, 6, eos_token_id=-1)
+    from_ids = run_sampled_task(unit_test_model, prompt_ids, None, 3, 6, stop_ids=())
     assert from_ids.sequences.shape[0] == 3
     assert from_ids.cache_seq_length == prompt_ids.shape[1]

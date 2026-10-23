@@ -83,22 +83,18 @@ def sampled_categories(
 AGENT_METRICS = ("action_exact_match", "action_f1", "reasoning_exact_match", "reasoning_f1")
 
 
-def write_category_samples(category_samples: dict[str, list[str]], task_id: str, out_dir: Path) -> None:
-    """Append one row per MC draw's action category to `out_dir/categories.csv`: the per-draw
-    audit trail behind the `H_cat`/`KL_cat` aggregates in `records.csv`/`per_config.csv`, for
-    checking a category assignment against the actual command it was given. A no-op when
-    `category_samples` is empty (classify_fn was None for this task, or the task wasn't an
-    agent turn) -- callers should not create `categories.csv` at all in that case.
+def category_samples_frame(category_samples: dict[str, list[str]], task_id: str) -> pd.DataFrame:
+    """One row per MC draw's action category, as the run directory stores it in
+    `categories.csv`: the per-draw audit trail behind the `H_cat`/`KL_cat` aggregates in
+    `records.csv`/`per_config.csv`, for checking a category assignment against the actual command
+    it was given. Empty when `category_samples` is (classify_fn was None for this task, or the
+    task wasn't an agent turn), so no `categories.csv` is created at all in that case.
     """
-    if not category_samples:
-        return
-    rows = [
+    return pd.DataFrame([
         {"task_id": task_id, "config_label": config_label, "draw": i, "category": category}
         for config_label, categories in category_samples.items()
         for i, category in enumerate(categories)
-    ]
-    path = out_dir / "categories.csv"
-    pd.DataFrame(rows).to_csv(path, mode="a", header=not path.exists(), index=False)
+    ])
 
 
 def make_category_classifier(
