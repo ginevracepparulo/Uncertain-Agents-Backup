@@ -68,6 +68,21 @@ estimates: `sqrt(se_full² + se_comp²)`.
 of the fixed reference token at each position. Sampled has none; its correctness signal is the
 score.
 
+**Score source**: where a summary's `primary_score` comes from, as a table keyed by
+(task_id, config_label). *Turn match* (the default): the dataset's or agent's scorer applied to
+each config's greedy answer, from the scorer inputs; for agent turns, `action_f1` against the
+recorded turn. *Rollout outcome*: `tests_passed` or `resolved` of the branch that acted on that
+turn under that ratio, from `unroll.csv`. The same summary is written once per score source.
+
+**Rollout**: a branch of an agent trajectory, made by `agent_unroll.py`: turn k decoded under a
+ratio, then continued at full attention and tested. One row of `unroll.csv` per (turn, ratio).
+`calibrate_against_rollouts.py` summarises the entropy run with the rollout outcome as the score.
+
+**Replay**: feeding tokens the model did not choose -- another config's draws, a reference
+answer -- back through a cache to read what it predicted at each position (`decoding.replay`).
+The KL passes replay `full`'s draws under a compressed cache; teacher-forcing replays the
+reference. Contrast *sampling* and *decoding*, where the model picks each next token itself.
+
 **Derived outputs**: everything rebuilt from the store alone (no model, no dataset) at the end of
 a run or by a replot: `per_config.csv` (sampled only: records plus scorer inputs and scores),
 `comparison.csv`, `summary.csv`, the figures, and the `action/` and `reasoning/` subdirectories.

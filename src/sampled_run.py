@@ -7,7 +7,6 @@ continuations, greedy-decode the answer, and re-score `full`'s draws under each 
 cache for the KL estimators. The estimators themselves live in `entropy_metrics` and `sampled_metrics`.
 """
 
-import contextlib
 import logging
 from typing import Callable, Optional, Sequence, Union
 
@@ -16,15 +15,15 @@ import torch
 from transformers import PreTrainedModel, PreTrainedTokenizer
 
 from agent.agent_utils import ContextTooLong, category_samples_frame, sampled_categories, sampled_span_masks
-from decoding import PrefilledPrompt, as_prefilled, decode, prefill_prompt, replicate_prefill, stop_token_ids
-from convergence import DRAWS_COLUMNS, check_convergence_grid, default_convergence_grid
+from decoding import REPLAY_BLOCK, PrefilledPrompt, as_prefilled, decode, prefill_prompt, replay, sample, stop_token_ids
+from convergence import DRAWS_COLUMNS
 from dataset.benchmark_tasks import Task
-from entropy_metrics import KL_nats, SampledOutput, entropy_nats
+from entropy_metrics import SampledOutput
 from mc_batching import mc_batch_size_for_context, run_chunks_with_backoff
-from compression import build_press
 from model_setup import build_prompt_ids
-from run_dir import RunDir
-from sampled_metrics import build_KL_inputs, pad_matrix_to, pad_sequences_to, sampled_config_metrics
+from run_dir import RunDir, config_label
+from run_spec import CompressionSpec, SamplingSpec, TokenBudget
+from sampled_metrics import build_KL_inputs, pad_matrix_to, pad_sequences_to, sampled_config_metrics, with_information_gain
 from kvpress import AdaKVPress
 from kvpress.presses.base_press import BasePress
 
@@ -70,21 +69,14 @@ def run_sampled_task(
     those would sample from a distorted distribution and bias the estimate, under
     `press`'s cache-eviction policy.
 
-    `press` is kept active through prefill *and* the whole sampling loop (unlike
-    `run_teacher_forced_task`'s batched branch), mirroring `run_teacher_forced_task`'s
-    decode_per_token branch: since sampling is inherently sequential (each token 
-    depends on the last), there is no batched fast path here, so a press that also 
-    evicts during decoding always gets the chance to affect later samples.
-
-    Position ids continue from the prompt length for the same reason as in
-    `run_teacher_forced_task`: pruned tokens keep the RoPE position they were encoded
-    with, so generated tokens must be numbered as if no eviction had happened.
+    The draws themselves are `decoding.sample`'s; this splits them into chunks of at most
+    `mc_batch_size` rows and stacks the chunks back.
     """
     prefilled = as_prefilled(model, prompt, press)
     outs = run_chunks_with_backoff(
         n_samples,
         mc_batch_size,
-        lambda start, size: sample_chunk(model, prefilled, press, size, max_new_tokens, stop_ids),
+        lambda start, size: sample(model, prefilled, press, size, max_new_tokens, stop_ids),
         f"{oom_label} sampling",
     )
     if len(outs) == 1:
@@ -97,78 +89,6 @@ def run_sampled_task(
         sequences=torch.cat([pad_sequences_to(o.sequences, width) for o in outs], dim=0),
         step_logp=torch.cat([pad_matrix_to(o.step_logp, width) for o in outs], dim=0),
         step_entropy=torch.cat([pad_matrix_to(o.step_entropy, width) for o in outs], dim=0),
-    )
-
-
-@torch.no_grad()
-def sample_chunk(
-    model: PreTrainedModel,
-    prefilled: PrefilledPrompt,
-    press: Optional[BasePress],
-    n_samples: int,
-    max_new_tokens: int,
-    stop_ids: Sequence[int],
-) -> SampledOutput:
-    """One ancestral-sampling pass over `n_samples` rows. See `run_sampled_task` for 
-    the method."""
-    prompt_length = prefilled.prompt_length
-    cache_seq_length = prefilled.cache_seq_length
-    # The prompt is prefilled once by the caller and broadcast here; the rows are
-    # identical until the first draw below, so prefilling them separately would be
-    # redundant work. `next_logits` is (n_samples, vocab) copies of one row --
-    # `torch.multinomial` still draws each row independently, so the n draws are
-    # i.i.d. from p(.|x) as the estimator requires.
-    cache, next_logits = replicate_prefill(prefilled, n_samples)
-    # Bookkeeping lives with the logits it is combined with. On a sharded model accelerate
-    # returns them on the input device (`model.device`) today, but keying off the logits
-    # keeps this correct if they ever come back on `lm_head`'s GPU instead.
-    device = next_logits.device
-    stop_tensor = torch.tensor(list(stop_ids), dtype=torch.long, device=device)
-
-    with press(model) if press is not None else contextlib.nullcontext():
-        seq_logp = torch.zeros(n_samples, device=device)
-        lengths = torch.zeros(n_samples, dtype=torch.long, device=device)
-        active = torch.ones(n_samples, dtype=torch.bool, device=device)
-        # Kept so the drawn sequences can be re-scored under another press later
-        # (`score_sequences_under_press`), which is what the sequence-KL estimator 
-        # needs.
-        sampled_tokens: list[torch.Tensor] = []
-        # Per-position log-probs, masked the same way `seq_logp` is accumulated, so
-        # they sum back to it exactly. Kept so a span of positions can be re-summed 
-        # on its own.
-        step_logps: list[torch.Tensor] = []
-        # Entropy of the whole next-token distribution per position, for the 
-        # Rao-Blackwellized estimator: the distribution is already here, so this 
-        # costs no extra forward pass.
-        step_entropies: list[torch.Tensor] = []
-
-        for i in range(max_new_tokens):
-            log_probs = torch.log_softmax(next_logits.float(), dim=-1)
-            next_token = torch.multinomial(log_probs.exp(), num_samples=1).squeeze(-1)
-            step_logp = log_probs.gather(1, next_token.unsqueeze(1)).squeeze(1)
-            sampled_tokens.append(next_token)
-
-            # Only accumulate for samples still active at the start of this step; the
-            # step that emits EOS is counted (p(EOS | ...) is part of p(y)).
-            step_logps.append(step_logp * active.float())
-            step_entropies.append(entropy_nats(torch.log_softmax(next_logits.double(), dim=-1)) * active.double())
-            seq_logp = seq_logp + step_logp * active.float()
-            lengths = lengths + active.long()
-            active = active & ~torch.isin(next_token, stop_tensor)
-            if not active.any():
-                break
-
-            position_ids = torch.full((n_samples, 1), prompt_length + i, device=device, dtype=torch.long)
-            outputs = model(input_ids=next_token.unsqueeze(1), past_key_values=cache, position_ids=position_ids)
-            next_logits = outputs.logits[:, -1, :]
-
-    return SampledOutput(
-        surprisal=-seq_logp,
-        lengths=lengths,
-        cache_seq_length=cache_seq_length,
-        sequences=torch.stack(sampled_tokens, dim=1),
-        step_logp=torch.stack(step_logps, dim=1),
-        step_entropy=torch.stack(step_entropies, dim=1),
     )
 
 
@@ -213,27 +133,21 @@ def score_sequences_under_press(
     for those *same* sequences, so the two can be differenced (see 
     `sequence_KL_estimate`).
 
-    A clone of `run_sampled_task`'s loop with the only difference being how the next
-    token is chosen: there it is drawn with `torch.multinomial`, here it is read out
-    of `sequences`. Everything else must match for the comparison to be valid: `press`
-    is held active through prefill *and* the decode loop so decode-time eviction fires
-    on the same schedule, and `position_ids = prompt_length + t` as if no eviction had 
-    happened, for the same RoPE reason as in `run_sampled_task`.
-
-    Rows that finished early are masked out via `lengths` rather than truncated: the 
-    batch decodes in lockstep, exactly as it did while sampling.
+    The scoring is `decoding.replay` of `sequences` under `press`: the same cache, positions
+    and eviction schedule as the sampling pass, with the tokens read out of `sequences`
+    instead of drawn. Rows that finished early are masked out via `lengths`.
     """
     prefilled = as_prefilled(model, prompt, press)
     n_rows = sequences.shape[0]
 
     def score_rows(start: int, size: int) -> torch.Tensor:
         if size == n_rows:
-            return score_chunk(model, prefilled, sequences, lengths, press)
+            return replay(model, prefilled, press, sequences, lengths).token_logp
         rows = slice(start, start + size)
         # Trim each chunk to its own longest row: columns at or past every row's length
         # contribute nothing, so scoring them would just be wasted decode steps.
         width = int(lengths[rows].max().item())
-        return score_chunk(model, prefilled, sequences[rows, :width], lengths[rows], press)
+        return replay(model, prefilled, press, sequences[rows, :width], lengths[rows]).token_logp
 
     parts = run_chunks_with_backoff(n_rows, mc_batch_size, score_rows, f"{oom_label} KL scoring")
     # Chunks are trimmed to their own longest row, so they come back different widths;
@@ -241,44 +155,6 @@ def score_sequences_under_press(
     full_width = max(part.shape[1] for part in parts)
     steps = torch.cat([pad_matrix_to(part, full_width) for part in parts], dim=0)
     return steps if per_step else steps.sum(dim=1)
-
-
-@torch.no_grad()
-def score_chunk(
-    model: PreTrainedModel,
-    prefilled: PrefilledPrompt,
-    sequences: torch.Tensor,
-    lengths: torch.Tensor,
-    press: Optional[BasePress],
-) -> torch.Tensor:
-    """One forced-token scoring pass over `sequences`, returning the (rows, T) 
-    per-step log-probabilities. See `score_sequences_under_press`, which sums them by
-    default."""
-    n_samples, n_steps = sequences.shape
-    prompt_length = prefilled.prompt_length
-    cache, next_logits = replicate_prefill(prefilled, n_samples)
-    # Index and mask on the logits' device (see `sample_chunk`).
-    device = next_logits.device
-    sequences, lengths = sequences.to(device), lengths.to(device)
-
-    with press(model) if press is not None else contextlib.nullcontext():
-        step_logps: list[torch.Tensor] = []
-        for t in range(n_steps):
-            log_probs = torch.log_softmax(next_logits.float(), dim=-1)
-            token = sequences[:, t]
-            step_logp = log_probs.gather(1, token.unsqueeze(1)).squeeze(1)
-
-            # Mirrors run_sampled_task's `active` mask: only positions inside a row's own
-            # generated length contribute to that row's sequence log-probability.
-            step_logps.append(step_logp * (t < lengths).float())
-            if t == n_steps - 1:
-                break
-
-            position_ids = torch.full((n_samples, 1), prompt_length + t, device=device, dtype=torch.long)
-            outputs = model(input_ids=token.unsqueeze(1), past_key_values=cache, position_ids=position_ids)
-            next_logits = outputs.logits[:, -1, :]
-
-    return torch.stack(step_logps, dim=1)
 
 
 def supports_KL_rb(press: BasePress, decode_time_eviction: bool) -> bool:
@@ -350,9 +226,9 @@ def score_sequences_KL_rb(
 
     The Rao-Blackwellized sequence KL needs both models' full next-token distributions 
     at every position of the same draw, and `full`'s cannot be stored across passes 
-    (n_samples x T x vocab). So each round of rows is fed through the full-attention 
-    cache and the compressed cache side by side, one token at a time, and the per-step KL
-    is taken while both distributions are in memory. 
+    (n_samples x T x vocab). So each round of rows is replayed through the compressed cache
+    with the full-attention cache alongside (`decoding.replay`), and the per-step KL is taken
+    while both distributions are in memory.
 
     Each row holds two caches, so per row this needs roughly twice the memory of
     sampling; `process_task_sampled` sizes its `mc_batch_size` with `n_caches=2`
@@ -365,7 +241,8 @@ def score_sequences_KL_rb(
     def score_rows(start: int, size: int) -> tuple[torch.Tensor, torch.Tensor]:
         rows = slice(start, start + size)
         width = int(lengths[rows].max().item())
-        return score_KL_rb_chunk(model, full_prefilled, comp_prefilled, sequences[rows, :width], lengths[rows], press)
+        out = replay(model, comp_prefilled, press, sequences[rows, :width], lengths[rows], alongside=full_prefilled)
+        return out.token_logp, out.step_KL
 
     parts = run_chunks_with_backoff(sequences.shape[0], mc_batch_size, score_rows, f"{oom_label} RB-KL scoring")
     logp_parts = [logp for logp, _ in parts]
@@ -377,73 +254,15 @@ def score_sequences_KL_rb(
     )
 
 
-@torch.no_grad()
-def score_KL_rb_chunk(
-    model: PreTrainedModel,
-    full_prefilled: PrefilledPrompt,
-    comp_prefilled: PrefilledPrompt,
-    sequences: torch.Tensor,
-    lengths: torch.Tensor,
-    press: BasePress,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """One side-by-side pass over `sequences`. See `score_sequences_KL_rb`."""
-    n_rows, n_steps = sequences.shape
-    prompt_length = comp_prefilled.prompt_length
-    full_cache, full_next = replicate_prefill(full_prefilled, n_rows)
-    comp_cache, comp_next = replicate_prefill(comp_prefilled, n_rows)
-    # Index and mask on the logits' device (see `sample_chunk`).
-    device = comp_next.device
-    sequences, lengths = sequences.to(device), lengths.to(device)
-
-    # Held open like `score_chunk`'s; inert for every press `supports_KL_rb` admits, so the
-    # full-attention forward inside it is untouched.
-    with press(model):
-        step_logps: list[torch.Tensor] = []
-        step_KLs: list[torch.Tensor] = []
-        for t in range(n_steps):
-            token = sequences[:, t]
-            in_row = t < lengths
-            # float32 here so the naive log-probs match `score_chunk` bit for bit; the KL is
-            # taken in float64 from the logits, since float32 rounding (~1e-7) can push the KL
-            # of two near-identical distributions below zero.
-            log_q = torch.log_softmax(comp_next.float(), dim=-1)
-            step_logps.append(log_q.gather(1, token.unsqueeze(1)).squeeze(1) * in_row.float())
-            KL = KL_nats(torch.log_softmax(full_next.double(), dim=-1), torch.log_softmax(comp_next.double(), dim=-1))
-            step_KLs.append(KL * in_row.double())
-            if t == n_steps - 1:
-                break
-
-            # Both caches number the token as if nothing had been evicted (see `run_sampled_task`).
-            position_ids = torch.full((n_rows, 1), prompt_length + t, device=device, dtype=torch.long)
-            input_ids = token.unsqueeze(1)
-            full_next = model(input_ids=input_ids, past_key_values=full_cache, position_ids=position_ids).logits[:, -1, :]
-            comp_next = model(input_ids=input_ids, past_key_values=comp_cache, position_ids=position_ids).logits[:, -1, :]
-
-    return torch.stack(step_logps, dim=1), torch.stack(step_KLs, dim=1)
-
-
 def process_task_sampled(
     model: PreTrainedModel,
     tokenizer: PreTrainedTokenizer,
     task: Task,
-    compression_ratios: list[float],
-    press_name: str,
-    n_sink: int,
-    n_mc_samples: int,
-    max_new_tokens: int,
-    max_context_length: Optional[int],
-    decoding_compression_interval: Optional[int] = None,
-    decoding_target_size: Optional[int] = None,
-    compute_sequence_KL: bool = True,
-    mc_batch_size: Optional[int] = None,
+    compression: CompressionSpec,
+    budget: TokenBudget,
+    sampling: SamplingSpec,
     classify_fn: Optional[Callable[[list[str]], list[str]]] = None,
-    convergence_grid: Optional[list[int]] = None,
-    mc_score_batch_size: Optional[int] = None,
-    mc_auto_batch: bool = True,
-    mc_memory_margin: float = 0.7,
-    mc_memory_reserve_gib: float = 2.0,
     run_label: str = "",
-    is_mc_nested: bool = True,
 ) -> tuple[pd.DataFrame, dict[str, list[str]], pd.DataFrame, pd.DataFrame]:
     """
     Sampled regime. For each KV-caching config -- `full` attention plus every user
@@ -463,7 +282,8 @@ def process_task_sampled(
     (default: powers of two from 2 up to N_max), tracing how the estimate settles
     and its error bar shrinks with N. With `is_mc_nested=False` each N instead gets its own
     disjoint block of the draws (n_mc_samples is then the grid's sum, which
-    `run_experiment.main` checks once, so a shard's share is not checked here).
+    `RunSpec.from_flags` checks once, so a shard's share is not checked here). The configs come
+    from `compression`, the lengths from `budget` (resolved), the draws from `sampling` (`run_spec`).
 
     With `compute_sequence_KL`, each *compressed* config additionally gets a third
     pass: `score_sequences_under_press` re-scores the sequences the `full` config 
@@ -486,7 +306,7 @@ def process_task_sampled(
     classifier calls `classify_fn` makes (which `action_classifier.classify_actions`
     caches by exact command string across the whole run).
 
-    Batch sizes: `mc_batch_size` (sampling) and `mc_score_batch_size` (KL scoring, default
+    Batch sizes (`sampling`): `mc_batch_size` (sampling) and `mc_score_batch_size` (KL scoring, default
     `mc_batch_size`) are caps, None meaning `n_mc_samples`. With `mc_auto_batch` each pass's
     rows per chunk is `mc_batch_size_for_context` of this prompt's length under that cap --
     deterministic in the context length -- with `mc_memory_margin`/`mc_memory_reserve_gib`
@@ -495,12 +315,10 @@ def process_task_sampled(
     (dataset, or the agent trajectory's instance) in those logs.
 
     Returns:`(per_config, category_samples, convergence, draws)`:
-        - `per_config` is the long layout, one row per (task, kv_caching, ratio) -- `full`
-        is `kv_caching="full", ratio=NaN`; each compressed config is 
-        `kv_caching="compressed", ratio=r`; `config_label` ("full" / "compressed@r") is
-        a convenience key for grouping and per-config plots. The KL columns are NaN
-        on the `full` row (KL against itself is 0 by construction and carries no 
-        information).
+        - `per_config` is the long layout, one row per (task, config[, span]), identified by
+        `config_label` ("full" / "compressed@r") and `ratio` (0.0 for `full`). The KL and IG
+        columns are NaN on the `full` row: they compare a compressed config against `full`
+        (`sampled_metrics.with_information_gain` adds IG once every config's row exists).
         - `category_samples` maps `config_label -> list[str]`, one category per MC 
         draw, empty when `classify_fn` is None or the task isn't an agent turn -- 
         callers that want a per-draw audit trail (e.g. `category_samples_frame`) 
@@ -512,10 +330,10 @@ def process_task_sampled(
         (config, [span,] metric, draw) with `DRAWS_COLUMNS` (see `draws_table`), for the offline
         Monte Carlo study (`RunDir.draws`, `analytic_bootstrap.py`).
     """
-    grid = convergence_grid if convergence_grid is not None else default_convergence_grid(n_mc_samples)
-    if is_mc_nested:
-        check_convergence_grid(grid, n_mc_samples)
-    prompt_ids = build_prompt_ids(tokenizer, task, model.device, max_context_length)
+    # This job's share of the draws and its convergence grid (`SamplingSpec`); `budget` is resolved.
+    n_mc_samples, grid = sampling.draws, list(sampling.grid)
+    max_new_tokens = budget.max_new_tokens
+    prompt_ids = build_prompt_ids(tokenizer, task, model.device, budget.max_context_length)
     stop_ids = stop_token_ids(model, tokenizer)
     gold = task.answer or ""
 
@@ -528,17 +346,17 @@ def process_task_sampled(
         f"task {run_label or '-'} example {task.task_id} turn {(task.raw or {}).get('turn', '-')} "
         f"context_len {prompt_ids.shape[1]}"
     )
-    sample_cap = mc_batch_size if mc_batch_size is not None else n_mc_samples
+    sample_cap = sampling.mc_batch_size if sampling.mc_batch_size is not None else n_mc_samples
     # The KL scoring passes hold more per row than sampling (the RB one holds two
     # caches), so they get their own cap; unset, they share the sampling pass's.
-    score_cap = mc_score_batch_size if mc_score_batch_size is not None else sample_cap
+    score_cap = sampling.mc_score_batch_size if sampling.mc_score_batch_size is not None else sample_cap
 
-    def batch_size_for(cap: int, n_caches: int, pass_name: str) -> int:
-        if not mc_auto_batch:
+    def batch_size_for(cap: int, n_caches: int, pass_name: str, logit_positions: int = 1) -> int:
+        if not sampling.mc_auto_batch:
             return cap
         return mc_batch_size_for_context(
-            model, prompt_ids.shape[1], max_new_tokens, cap, n_caches=n_caches,
-            margin=mc_memory_margin, reserve_gib=mc_memory_reserve_gib, label=f"{oom_label} {pass_name}",
+            model, prompt_ids.shape[1], max_new_tokens, cap, n_caches=n_caches, logit_positions=logit_positions,
+            margin=sampling.mc_memory_margin, reserve_gib=sampling.mc_memory_reserve_gib, label=f"{oom_label} {pass_name}",
         )
 
     sample_batch_size = batch_size_for(sample_cap, 1, "sampling")
@@ -547,8 +365,7 @@ def process_task_sampled(
     categorize = classify_fn is not None and is_agent
 
     def run_config(
-        kv_caching: str,
-        config_label: str,
+        label: str,
         ratio: float,
         press: Optional[BasePress],
         prefilled: PrefilledPrompt,
@@ -564,7 +381,7 @@ def process_task_sampled(
         if sampled is None:
             sampled = run_sampled_task(
                 model, prefilled, press, n_mc_samples, max_new_tokens, stop_ids, sample_batch_size,
-                oom_label=f"{oom_label} {config_label}",
+                oom_label=f"{oom_label} {label}",
             )
         generated_ids = decode(model, prefilled, press, max_new_tokens, stop_ids).token_ids
         predicted_answer = tokenizer.decode(generated_ids, skip_special_tokens=True).strip()
@@ -577,7 +394,7 @@ def process_task_sampled(
 
         rows_out, convergence_frames, draws_frames = sampled_config_metrics(
             sampled,
-            {"task_id": task.task_id, "kv_caching": kv_caching, "ratio": ratio, "config_label": config_label},
+            {"task_id": task.task_id, "ratio": ratio, "config_label": label},
             grid,
             greedy_length=int(generated_ids.numel()),
             gold=gold,
@@ -586,7 +403,7 @@ def process_task_sampled(
             KL_inputs_by_span=KL_inputs_by_span,
             categories=categories,
             full_categories=full_categories,
-            nested=is_mc_nested,
+            nested=sampling.is_mc_nested,
         )
         return rows_out, categories, convergence_frames, draws_frames
 
@@ -604,72 +421,68 @@ def process_task_sampled(
         oom_label=f"{oom_label} full",
     )
     rows, full_categories, convergence_frames, draws_frames = run_config(
-        "full", "full", float("nan"), None, full_prefilled, sampled=full_sampled
+        config_label(0.0), 0.0, None, full_prefilled, sampled=full_sampled
     )
     category_samples: dict[str, list[str]] = {"full": full_categories} if full_categories is not None else {}
     # The y^(i) the KL estimator uses are full's draws, so the spans are a property
     # of those sequences and are shared by every compressed config scored against 
     # them.
     full_span_masks = sampled_span_masks(tokenizer, full_sampled.sequences, full_sampled.lengths) if is_agent else None
-    if not compute_sequence_KL:
+    if not sampling.compute_sequence_KL:
         # The Rao-Blackwellized KL walks full's cache alongside each ratio's; otherwise it is
         # dead once `full`'s passes are done, so free it before the sweep.
         del full_prefilled
 
-    for ratio in compression_ratios:
+    for ratio in compression.ratios:
         if ratio == 0.0:  # identical to full attention; skip
             continue
-        compression = build_press(
-            press_name, ratio, n_sink, prompt_ids.shape[1], decoding_compression_interval, decoding_target_size
-        )
-        press, decode_time_eviction = compression.press, compression.decode_time_eviction
+        built = compression.press_for(ratio, prompt_ids.shape[1])
+        press, decode_time_eviction = built.press, built.decode_time_eviction
+        # The KL passes replay full's draws, REPLAY_BLOCK tokens per forward unless the press
+        # evicts while decoding (`decoding.replay`).
+        replay_positions = 1 if decode_time_eviction else REPLAY_BLOCK
         prefilled = prefill_prompt(model, prompt_ids, press)
         KL_inputs_by_span = None
-        if compute_sequence_KL:
+        if sampling.compute_sequence_KL:
             step_KL = None
             if supports_KL_rb(press, decode_time_eviction):
                 # One pass gives both: the compressed log-prob of each drawn token
                 # (naive KL) and the per-step KL of the whole distributions (RB KL).
                 comp_steps, step_KL = score_sequences_KL_rb(
                     model, full_prefilled, prefilled, full_sampled.sequences, full_sampled.lengths, press,
-                    batch_size_for(score_cap, 2, f"compressed@{ratio} RB-KL scoring"),
+                    batch_size_for(score_cap, 2, f"compressed@{ratio} RB-KL scoring", replay_positions),
                     oom_label=f"{oom_label} compressed@{ratio}",
                 )
             else:
-                warn_KL_rb_unsupported(press_name, decode_time_eviction)
+                warn_KL_rb_unsupported(compression.press_name, decode_time_eviction)
                 comp_steps = score_sequences_under_press(
                     model, prefilled, full_sampled.sequences, full_sampled.lengths, press,
-                    batch_size_for(score_cap, 1, f"compressed@{ratio} KL scoring"), per_step=True,
+                    batch_size_for(score_cap, 1, f"compressed@{ratio} KL scoring", replay_positions), per_step=True,
                     oom_label=f"{oom_label} compressed@{ratio}",
                 )
             KL_inputs_by_span = build_KL_inputs(
                 full_sampled, comp_steps, step_KL, full_span_masks, label=f"task {task.task_id} ratio {ratio}"
             )
         comp_rows, comp_categories, comp_convergence, comp_draws = run_config(
-            "compressed", f"compressed@{ratio}", ratio, press, prefilled,
+            config_label(ratio), ratio, press, prefilled,
             KL_inputs_by_span=KL_inputs_by_span, full_categories=full_categories,
         )
         rows.extend(comp_rows)
         convergence_frames.extend(comp_convergence)
         draws_frames.extend(comp_draws)
         if comp_categories is not None:
-            category_samples[f"compressed@{ratio}"] = comp_categories
+            category_samples[config_label(ratio)] = comp_categories
         del prefilled  # don't hold this ratio's cache while the next ratio prefills
 
     convergence = pd.concat(convergence_frames, ignore_index=True) if convergence_frames else pd.DataFrame()
     draws = pd.concat(draws_frames, ignore_index=True) if draws_frames else pd.DataFrame(columns=DRAWS_COLUMNS)
-    return pd.DataFrame.from_records(rows), category_samples, convergence, draws
+    return with_information_gain(pd.DataFrame.from_records(rows)), category_samples, convergence, draws
 
 
 def run_sampled_tasks(
-    model, tokenizer, tasks: list[Task], run_dir: RunDir, ratios: list[float], press_name: str, n_sink: int,
-    n_mc_samples: int, max_new_tokens: int, max_context_length: Optional[int],
-    decoding_compression_interval: Optional[int], decoding_target_size: Optional[int],
-    compute_sequence_KL: bool, mc_batch_size: Optional[int],
-    classify_fn: Optional[Callable[[list[str]], list[str]]], grid: Optional[list[int]],
-    mc_score_batch_size: Optional[int], mc_auto_batch: bool, mc_memory_margin: float,
-    mc_memory_reserve_gib: float, run_label: str, after_task: Optional[Callable[[], None]] = None,
-    mc_shard: Optional[int] = None, n_mc_shards: int = 1, draw_offset: int = 0, is_mc_nested: bool = True,
+    model, tokenizer, tasks: list[Task], run_dir: RunDir, compression: CompressionSpec, budget: TokenBudget,
+    sampling: SamplingSpec, classify_fn: Optional[Callable[[list[str]], list[str]]] = None, run_label: str = "",
+    after_task: Optional[Callable[[], None]] = None,
 ) -> None:
     """
     The per-task half of the sampled regime: run `process_task_sampled` on each task and
@@ -678,29 +491,26 @@ def run_sampled_tasks(
     task. Nothing here looks across tasks; `summarize_sampled_run` does that afterwards.
     `after_task` runs after each task is written (main uses it to persist the taxonomy).
 
-    With `mc_shard` set, this run is draw sub-batch `mc_shard` of `n_mc_shards`, and
-    `n_mc_samples` is the draws of this sub-batch alone: its records carry `mc_shard`/
-    `n_mc_shards` columns and its draws are numbered from `draw_offset` (the draws of the
-    sub-batches before it, see `mc_shards.mc_shard_sizes`), so `combine_mc_shards` can stack
-    the sub-batches back into one pool even when their sizes differ.
+    In an MC-sharded or repeated-trials run (`sampling.split`) this job draws `sampling.draws` of
+    one trial of each config's pool: its records carry `mc_shard`/`n_mc_shards` and
+    `mc_trial`/`n_mc_trials` columns and its draws are numbered from `sampling.draw_offset` (the
+    draws of the trials and sub-batches before it, see `mc_shards.mc_shard_sizes`),
+    so `combine_mc_shards` can stack the sub-batches back into one pool even when their sizes differ.
     """
     for task in tasks:
         try:
             df, category_samples, convergence, draws = process_task_sampled(
-                model, tokenizer, task, ratios, press_name, n_sink, n_mc_samples, max_new_tokens,
-                max_context_length,
-                decoding_compression_interval, decoding_target_size, compute_sequence_KL, mc_batch_size,
-                classify_fn, grid, mc_score_batch_size,
-                mc_auto_batch=mc_auto_batch, mc_memory_margin=mc_memory_margin,
-                mc_memory_reserve_gib=mc_memory_reserve_gib, run_label=run_label,
-                is_mc_nested=is_mc_nested,
+                model, tokenizer, task, compression, budget, sampling, classify_fn, run_label
             )
         except ContextTooLong as e:
             logger.warning(f"task {task.task_id}: {e}, skipping")
             continue
-        if mc_shard is not None:
-            df = df.assign(mc_shard=mc_shard, n_mc_shards=n_mc_shards)
-            draws = draws.assign(draw=draws["draw"] + draw_offset)
+        if sampling.split:
+            df = df.assign(
+                mc_shard=sampling.mc_shard or 0, n_mc_shards=sampling.n_mc_shards,
+                mc_trial=sampling.mc_trial, n_mc_trials=sampling.n_trials,
+            )
+            draws = draws.assign(draw=draws["draw"] + sampling.draw_offset)
         run_dir.append_task(
             task.task_id, df, convergence=convergence, draws=draws,
             categories=category_samples_frame(category_samples, task.task_id), scorer_inputs=task.raw or {},

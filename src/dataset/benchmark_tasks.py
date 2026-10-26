@@ -306,6 +306,20 @@ def _loogle_aggregate(df: pd.DataFrame, compute_bertscore: bool) -> dict:
     return out
 
 
+def scoring_dataset_key(args: dict) -> Optional[str]:
+    """
+    The SCORER_REGISTRY key a run is scored with, from its `run_experiment.main` args (as
+    recorded in its config.json): "agent" for agent turns (`trajectory_path`), which have a scorer
+    but no DATASET_REGISTRY entry; None for ad-hoc `context`/`question` or local `dataset_path`
+    data, which have no registered scorer; else the `dataset` itself.
+    """
+    if args.get("trajectory_path") is not None:
+        return "agent"
+    if args.get("context") is not None or args.get("dataset_path") is not None:
+        return None
+    return args.get("dataset")
+
+
 def benchmark_metrics_aggregate(group_df: pd.DataFrame, dataset_key: Optional[str], compute_bertscore: bool) -> dict:
     """Dataset-level metrics for one (Task, ratio) group, straight from the benchmark scorer."""
     if dataset_key is None:  # local/ad-hoc data: no registered scorer, reuse loogle metrics

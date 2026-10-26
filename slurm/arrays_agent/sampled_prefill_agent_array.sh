@@ -48,6 +48,9 @@ RUN=./results/agent_runs/$MODELTAG/$TASK
 OUT=./results/entropy_analysis/$MODELTAG/agent/$TASK/$PRESS/sampled_prefill
 mkdir -p "$OUT"
 
+RATIOS="[0.0, 0.25, 0.85]"
+
+# 1. Branch continuations (rollouts) -> $OUT/unroll.csv
 python src/agent/agent_unroll.py \
     --trajectory_path $RUN/agent_log.jsonl \
     -c default.yaml \
@@ -56,10 +59,30 @@ python src/agent/agent_unroll.py \
     -c model.model_name=$MODEL \
     -c model.press_name=$PRESS \
     -c model.max_new_tokens=512 \
-    --compression_ratios "[0.0, 0.25, 0.85]" \
+    --compression_ratios "$RATIOS" \
     --step_limit 8 \
     --test_command "$TEST" \
-    --n_mc_samples 50 \
-    --mc_batch_size 8 \
     -o $OUT \
     2>&1 | tee "$OUT/my_log.log"
+
+# 2. Sampled entropy of the same turns -> $OUT/entropy ($OUT ends in sampled_prefill/, so
+# run_experiment.py keeps the directory name as given). Draws capped at the model's 512 tokens.
+python src/run_experiment.py \
+    --model "$MODEL" \
+    --press_name "$PRESS" \
+    --teacher_forcing False \
+    --trajectory_path $RUN/agent_log.jsonl \
+    --n_samples 1000 \
+    --compression_ratios "$RATIOS" \
+    --n_mc_samples 50 \
+    --mc_batch_size 8 \
+    --max_new_tokens 512 \
+    --ece_metric action_f1 \
+    --compute_bertscore False \
+    --output_dir "$OUT/entropy" \
+    2>&1 | tee -a "$OUT/my_log.log"
+
+# 3. Calibration plots scored by the rollout outcomes -> $OUT/entropy/by_<outcome>/
+python src/agent/calibrate_against_rollouts.py \
+    --base_dir "$OUT" \
+    2>&1 | tee -a "$OUT/my_log.log"

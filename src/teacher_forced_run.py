@@ -11,31 +11,28 @@ from typing import Optional
 
 import pandas as pd
 import torch
-from transformers import DynamicCache, PreTrainedModel, PreTrainedTokenizer
+from transformers import PreTrainedModel, PreTrainedTokenizer
 
 from agent.agent_utils import ContextTooLong
 from dataset.benchmark_tasks import Task
 from dataset.create_agentic_tasks import token_span_labels
-from entropy_metrics import TeacherForcedOutput, compute_sequence_metrics
-from compression import build_press
+from entropy_metrics import KL_bits, TeacherForcedOutput, position_metrics
+from decoding import decode, prefill_prompt, replay, stop_token_ids
 from model_setup import build_prompt_ids
-from run_dir import RunDir
+from run_dir import RunDir, config_label
+from run_spec import CompressionSpec, TokenBudget
 from kvpress.presses.base_press import BasePress
 
 logger = logging.getLogger(__name__)
 
 
-@torch.no_grad()
-def generate_reference(model: PreTrainedModel, prompt_ids: torch.Tensor, max_new_tokens: int) -> torch.Tensor:
-    """Greedily generate a reference continuation under full attention (no eviction)."""
-    cache = DynamicCache()
-    outputs = model.generate(
-        input_ids=prompt_ids,
-        past_key_values=cache,
-        max_new_tokens=max_new_tokens,
-        do_sample=False,
-    )
-    return outputs[:, prompt_ids.shape[1] :]
+def generate_reference(
+    model: PreTrainedModel, tokenizer: PreTrainedTokenizer, prompt_ids: torch.Tensor, max_new_tokens: int
+) -> torch.Tensor:
+    """Greedily generate a (1, len) reference continuation under full attention (no eviction),
+    with `decoding.decode`: the stop token that ends it is not part of it, as for a gold answer."""
+    generated = decode(model, prompt_ids, None, max_new_tokens, stop_token_ids(model, tokenizer)).token_ids
+    return generated.unsqueeze(0).to(prompt_ids.device)
 
 
 def get_reference_ids(
@@ -61,126 +58,56 @@ def get_reference_ids(
         if ref_ids.shape[1] > max_reference_tokens:
             ref_ids = ref_ids[:, :max_reference_tokens]
         return ref_ids, "gold"
-    return generate_reference(model, prompt_ids, max_new_tokens), "generated"
+    return generate_reference(model, tokenizer, prompt_ids, max_new_tokens), "generated"
 
 
-@torch.no_grad()
 def run_teacher_forced_task(
     model: PreTrainedModel,
     prompt_ids: torch.Tensor,
     reference_ids: torch.Tensor,
     press: Optional[BasePress],
-    decode_per_token: bool = False,
 ) -> TeacherForcedOutput:
     """
     args:
         model: PreTrainedModel, the LM to run
         prompt_ids: (1, prompt_len) tensor of token ids to prefill the cache with
         reference_ids: (1, ref_len) tensor of token ids to teacher-force after prefill
-        press: optional BasePress to apply during prefill (and optionally decoding)
-        decode_per_token: 
-                if True, the reference is scored one token at a time under `press` 
-                (for decode-time eviction to be exercised); 
-                if False, the reference is scored in one batched forward call after 
-                prefill (faster but implies that decode-time eviction is not exercised)
+        press: optional BasePress to apply during prefill (and, for a decode-time press,
+        while the reference is fed)
     outputs:
-        TeacherForcedOutput with per-position log-probabilities and the cache length 
+        TeacherForcedOutput with per-position log-probabilities and the cache length
         after prefill
 
-    Prefill `prompt_ids` (optionally compressing the KV cache with `press`), then
-    teacher-force `reference_ids` and return per-position log-probabilities.
-
-    Row `i` of `log_probs` is the distribution that *predicts* `reference_ids[0, i]`, i.e.
-    p(. | prompt, reference[:i]). A model's output at a token predicts the next one, so row 0
-    is the prefill's output at the last prompt token, and row `i > 0` is the output after
-    feeding `reference[i-1]`; the last reference token is never fed, since its output would
-    predict past the end of the reference.
-
-    Position ids for the teacher-forced tokens continue from `prompt_ids.shape[1]`
-    (the *original*, uncompressed prompt length), not from the compressed cache
-    length: pruned tokens keep the RoPE position they were encoded with, so the query 
-    positions must be numbered as if no eviction had happened.
-
-    If `decode_per_token` is False (default), the reference is scored in one batched 
-    forward call after `press` has already been removed. This is fine for a 
-    prefill-only press: it only ever prunes once, before this call happens, so
-    batching vs. looping token-by-token makes no numerical difference, and batching
-    is much faster.
-
-    If `decode_per_token` is True, `press` is kept active (and the reference is fed
-    one token at a time) through the whole teacher-forcing pass too. This matters
-    for a press like `PrefillDecodingPress` that can also evict *during* decoding:
-    a decode-time eviction event only affects tokens generated *after* it fires, so
-    if we batched the whole reference into one call, any such event would happen
-    only after every prediction we're measuring had already been computed --
-    making it invisible to the metrics. Looping one token at a time makes each
-    eviction decision causally affect the predictions that come after it.
+    Prefill `prompt_ids` (optionally compressing the KV cache with `press`), then replay
+    `reference_ids` through the cache (`decoding.replay`) and return the next-token
+    distribution at every position: row `i` predicts `reference_ids[0, i]`, i.e.
+    p(. | prompt, reference[:i]). Positions, the press and whether the reference is fed one
+    token at a time (a press that evicts while decoding) or in blocks are `replay`'s.
     """
-    prompt_length = prompt_ids.shape[1]
-    ref_len = reference_ids.shape[1]
-    # Every reference token but the last is fed: the output after feeding reference[i]
-    # predicts reference[i+1], and nothing is measured past the end of the reference.
-    fed_ids = reference_ids[:, :-1]
-    cache = DynamicCache()
-
-    def prefill() -> torch.Tensor:
-        # Prefill the cache with the prompt (pruning it if `press` is active) and return
-        # the logits at the last prompt token: the distribution that predicts reference[0].
-        # `logits_to_keep=1` skips projecting every other prompt position to the vocabulary.
-        return model(input_ids=prompt_ids, past_key_values=cache, logits_to_keep=1).logits[0, -1]
-
-    if press is not None and decode_per_token:
-        # press(model) is a context manager that wraps the model's forward pass to apply the press's eviction policy.
-        with press(model):
-            logits_rows = [prefill()]
-            for i in range(ref_len - 1):
-                position_ids = torch.tensor([[prompt_length + i]], device=model.device)
-                outputs = model(input_ids=fed_ids[:, i : i + 1], past_key_values=cache, position_ids=position_ids)
-                logits_rows.append(outputs.logits[0, -1])
-            logits = torch.stack(logits_rows, dim=0)
-        cache_seq_length = cache.get_seq_length()
-    else:
-        if press is not None:
-            with press(model):
-                first_logits = prefill()
-        else:
-            first_logits = prefill()
-        cache_seq_length = cache.get_seq_length()
-
-        logits = first_logits.unsqueeze(0)
-        if ref_len > 1:
-            position_ids = torch.arange(prompt_length, prompt_length + ref_len - 1, device=model.device).unsqueeze(0)
-            outputs = model(input_ids=fed_ids, past_key_values=cache, position_ids=position_ids)
-            logits = torch.cat([logits, outputs.logits[0]], dim=0)
-
-    log_probs = torch.log_softmax(logits.float(), dim=-1)
-    return TeacherForcedOutput(log_probs=log_probs, cache_seq_length=cache_seq_length)
+    prefilled = prefill_prompt(model, prompt_ids, press)
+    replayed = replay(model, prefilled, press, reference_ids, keep_distributions=True)
+    return TeacherForcedOutput(log_probs=replayed.log_probs[0], cache_seq_length=prefilled.cache_seq_length)
 
 
 def process_teacher_forced_task(
     model: PreTrainedModel,
     tokenizer: PreTrainedTokenizer,
     task: Task,
-    compression_ratios: list[float],
-    press_name: str,
-    n_sink: int,
-    max_new_tokens: int,
-    max_reference_tokens: int,
-    max_context_length: Optional[int],
-    decoding_compression_interval: Optional[int] = None,
-    decoding_target_size: Optional[int] = None,
+    compression: CompressionSpec,
+    budget: TokenBudget,
 ) -> Optional[pd.DataFrame]:
     """
     Teacher-forced regime. Scores the reference continuation (gold if available, else
     generated under full attention) under full attention and each compression ratio, 
     both seeing the same prefix at every position, and returns per-position entropy / 
-    KL / cross-entropy. One row per (task, ratio, position); the `full` vs
-    `compressed` columns (h_full/h_comp, ce_full/ce_comp, ...) come paired from
-    `compute_sequence_metrics`. Ratio 0.0 is skipped (identical to full).
+    KL / cross-entropy. One row per (task, config, position): `full` once, then each
+    `compressed@r`, with the config's own `h` and `ce` (`entropy_metrics.position_metrics`) and,
+    on compressed rows, `KL` against `full` and `IG = h - h_full` at the same position. Ratio 0.0
+    is skipped (identical to full).
     """
-    prompt_ids = build_prompt_ids(tokenizer, task, model.device, max_context_length)
+    prompt_ids = build_prompt_ids(tokenizer, task, model.device, budget.max_context_length)
     reference_ids, ref_source = get_reference_ids(
-        model, tokenizer, prompt_ids, task.answer, max_new_tokens, max_reference_tokens, task.answer_ids
+        model, tokenizer, prompt_ids, task.answer, budget.max_new_tokens, budget.max_reference_tokens, task.answer_ids
     )
     if reference_ids.shape[1] == 0:
         logger.warning(f"task {task.task_id}: empty reference sequence, skipping")
@@ -196,44 +123,38 @@ def process_teacher_forced_task(
     # gets no span column and the per-span outputs are simply not written.
     span_labels = token_span_labels(tokenizer, reference_ids[0].tolist()) if task.messages is not None else None
 
-    full = run_teacher_forced_task(model, prompt_ids, reference_ids, press=None)
-
-    records = []
-    for ratio in compression_ratios:
-        if ratio == 0.0:  # identical to full attention; skip
-            continue
-        compression = build_press(
-            press_name, ratio, n_sink, prompt_ids.shape[1], decoding_compression_interval, decoding_target_size
-        )
-        compressed = run_teacher_forced_task(
-            model, prompt_ids, reference_ids, press=compression.press, decode_per_token=compression.decode_time_eviction
-        )
-        df = compute_sequence_metrics(full, compressed, reference_ids)
+    def config_rows(metrics: pd.DataFrame, ratio: float, cache_seq_length: int) -> pd.DataFrame:
+        metrics.insert(0, "ratio", ratio)
+        metrics.insert(0, "config_label", config_label(ratio))
+        metrics.insert(0, "task_id", task.task_id)
         if span_labels is not None:
-            df["span"] = span_labels
-        df.insert(0, "ratio", ratio)
-        df.insert(0, "task_id", task.task_id)
-        df["cache_seq_length_full"] = full.cache_seq_length
-        df["cache_seq_length_comp"] = compressed.cache_seq_length
-        records.append(df)
+            metrics.insert(4, "span", span_labels)
+        metrics["cache_seq_length"] = cache_seq_length
+        return metrics
 
-    return pd.concat(records, ignore_index=True) if records else None
+    full = run_teacher_forced_task(model, prompt_ids, reference_ids, press=None)
+    full_metrics = position_metrics(full, reference_ids)
+    # KL and IG compare a compressed config against `full`, so they are NaN on its rows.
+    records = [config_rows(full_metrics.assign(KL=float("nan"), IG=float("nan")), 0.0, full.cache_seq_length)]
+    for ratio in compression.compressed_ratios:
+        press = compression.press_for(ratio, prompt_ids.shape[1]).press
+        compressed = run_teacher_forced_task(model, prompt_ids, reference_ids, press=press)
+        metrics = position_metrics(compressed, reference_ids)
+        metrics["KL"] = KL_bits(full.log_probs, compressed.log_probs).tolist()
+        metrics["IG"] = metrics["h"] - full_metrics["h"]
+        records.append(config_rows(metrics, ratio, compressed.cache_seq_length))
+
+    return pd.concat(records, ignore_index=True)
 
 
 def run_teacher_forced_tasks(
-    model, tokenizer, tasks: list[Task], run_dir: RunDir, ratios: list[float], press_name: str, n_sink: int,
-    max_new_tokens: int, max_reference_tokens: int, max_context_length: Optional[int],
-    decoding_compression_interval: Optional[int], decoding_target_size: Optional[int],
+    model, tokenizer, tasks: list[Task], run_dir: RunDir, compression: CompressionSpec, budget: TokenBudget,
 ) -> None:
     """The per-task half of the teacher-forced regime: store each task's per-position rows
     (and its scorer inputs) in `run_dir`. See `run_sampled_tasks`."""
     for task in tasks:
         try:
-            df = process_teacher_forced_task(
-                model, tokenizer, task, ratios, press_name, n_sink, max_new_tokens, max_reference_tokens,
-                max_context_length,
-                decoding_compression_interval, decoding_target_size,
-            )
+            df = process_teacher_forced_task(model, tokenizer, task, compression, budget)
         except ContextTooLong as e:
             logger.warning(f"task {task.task_id}: {e}, skipping")
             continue

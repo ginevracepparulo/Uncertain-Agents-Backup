@@ -23,7 +23,7 @@ from categorical_metrics import (
     categorical_entropy_estimate,
     categorical_KL_estimate,
 )
-from convergence import CONVERGENCE_COLUMNS, convergence_table, draws_table
+from convergence import CONVERGENCE_COLUMNS, convergence_table2, draws_table
 from entropy_metrics import (
     KL_rb_terms,
     KL_terms,
@@ -38,6 +38,40 @@ from entropy_metrics import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+# IG column -> (entropy column, its standard error, the IG's standard error).
+INFORMATION_GAIN_COLUMNS = {
+    "IG_seq": ("H_seq", "H_seq_se", "IG_seq_se"),
+    "IG_seq_rb": ("H_seq_rb", "H_seq_rb_se", "IG_seq_rb_se"),
+}
+
+
+def with_information_gain(records: pd.DataFrame) -> pd.DataFrame:
+    """
+    `records` with the information gain of every compressed config over `full` on its rows:
+    `IG_seq = H_seq(compressed@r) - H_seq(full)` for the same task (and span), and its standard
+    error `IG_seq_se = sqrt(se_comp^2 + se_full^2)` -- full and compressed are independent Monte
+    Carlo draws, so the variances add. The same for the Rao-Blackwellized `IG_seq_rb`. NaN on the
+    `full` rows, like KL: IG compares two configs. Recomputed from scratch, so calling it again
+    after pooling MC sub-batches (`combine_mc_shards`) replaces the sub-batches' stale values.
+    """
+    if records.empty:
+        return records
+    keys = ["task_id"] + (["span"] if "span" in records.columns else [])
+    out = records.drop(columns=[c for c in records.columns if c.startswith("IG_seq")])
+    is_full = out["config_label"] == "full"
+    for ig, (h, se, ig_se) in INFORMATION_GAIN_COLUMNS.items():
+        if h not in out.columns:
+            continue
+        if se not in out.columns:  # records written before the estimator reported a standard error
+            out[se] = float("nan")
+        full = out.loc[is_full, keys + [h, se]].rename(columns={h: "_h_full", se: "_se_full"})
+        paired = out[keys].merge(full, on=keys, how="left")
+        out[ig] = out[h].to_numpy() - paired["_h_full"].to_numpy()
+        out[ig_se] = (out[se].to_numpy() ** 2 + paired["_se_full"].to_numpy() ** 2) ** 0.5
+        out.loc[is_full, [ig, ig_se]] = float("nan")
+    return out
 
 
 def align_width(*tensors: torch.Tensor) -> list[torch.Tensor]:
@@ -168,8 +202,8 @@ def sampled_config_metrics(
 
     args:
         sampled: the config's own sampling pass
-        ids: `task_id`, `kv_caching`, `ratio`, `config_label`, in that order (they lead every
-        row, convergence row and draws row)
+        ids: `task_id`, `ratio`, `config_label`, in that order (they lead every row,
+        convergence row and draws row)
         grid: convergence grid, see `convergence_table`
         greedy_length/gold/predicted_answer: the greedy pass's answer, carried onto the rows
         span_masks: span name -> (n_samples, T) mask over the config's own draws; None for a QA
@@ -227,7 +261,7 @@ def sampled_config_metrics(
 
         span_ids = {**ids, **({"span": span} if with_span else {})}
         for name, terms in metric_terms.items():
-            table = convergence_table(terms, grid, nested)
+            table = convergence_table2(terms, terms.numel(), grid, nested)
             if not table.empty:
                 convergence_frames.append(
                     table.assign(**span_ids, metric=name)[[*span_ids, "metric", *CONVERGENCE_COLUMNS]]
@@ -237,12 +271,9 @@ def sampled_config_metrics(
         draws_frames.extend(draws_table(terms, {**span_ids, "metric": name}) for name, terms in metric_terms.items())
 
         row = {
-            "regime": "sampled",
-            # Agent runs only, so a QA per_config.csv keeps exactly the columns
-            # it had before spans existed and the replot scripts see no change.
+            # Agent runs only: a QA run has no spans.
             **({"span": span} if with_span else {}),
             "task_id": ids["task_id"],
-            "kv_caching": ids["kv_caching"],
             "ratio": ids["ratio"],
             "config_label": ids["config_label"],
             "n_mc_samples": n_mc_samples,

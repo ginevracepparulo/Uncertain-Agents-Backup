@@ -14,7 +14,8 @@ one, every `ce` value would score the token just fed rather than the token being
 import pytest
 import torch
 
-from entropy_metrics import compute_sequence_metrics, cross_entropy_bits
+import decoding
+from entropy_metrics import cross_entropy_bits, position_metrics
 from kvpress import StreamingLLMPress
 from teacher_forced_run import run_teacher_forced_task
 
@@ -53,24 +54,23 @@ def test_rows_predict_the_reference_token(unit_test_model, prompt_ids, reference
 
 
 def test_ce_is_reference_surprisal(unit_test_model, prompt_ids, reference_ids):
-    """`ce_full` at position i is -log2 p(reference[i] | prompt, reference[:i])."""
+    """`ce` at position i is -log2 p(reference[i] | prompt, reference[:i])."""
     full = run_teacher_forced_task(unit_test_model, prompt_ids, reference_ids, press=None)
-    df = compute_sequence_metrics(full, full, reference_ids)
+    df = position_metrics(full, reference_ids)
     expected = plain_forward_log_probs(unit_test_model, prompt_ids, reference_ids)
     surprisal = -expected.gather(1, reference_ids[0].unsqueeze(1)).squeeze(1) / LOG2
     assert df["position"].tolist() == list(range(reference_ids.shape[1]))
-    assert torch.allclose(torch.tensor(df["ce_full"].values), surprisal.cpu().double(), atol=1e-4)
+    assert torch.allclose(torch.tensor(df["ce"].values), surprisal.cpu().double(), atol=1e-4)
     assert torch.allclose(cross_entropy_bits(full.log_probs, reference_ids[0]), surprisal, atol=1e-4)
 
 
-def test_per_token_matches_batched_for_prefill_only_press(unit_test_model, prompt_ids, reference_ids):
+def test_per_token_matches_batched_for_prefill_only_press(unit_test_model, prompt_ids, reference_ids, monkeypatch):
     """A prefill-only press prunes once, so feeding the reference token by token with the press
-    held open must give the same rows as the batched pass."""
+    held open must give the same rows as feeding it in blocks."""
     press = StreamingLLMPress(compression_ratio=0.5)
     batched = run_teacher_forced_task(unit_test_model, prompt_ids, reference_ids, press=press)
-    per_token = run_teacher_forced_task(
-        unit_test_model, prompt_ids, reference_ids, press=press, decode_per_token=True
-    )
+    monkeypatch.setattr(decoding, "REPLAY_BLOCK", 1)
+    per_token = run_teacher_forced_task(unit_test_model, prompt_ids, reference_ids, press=press)
     assert batched.cache_seq_length < prompt_ids.shape[1]
     assert torch.allclose(batched.log_probs, per_token.log_probs, atol=1e-3)
 

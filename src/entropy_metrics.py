@@ -108,19 +108,19 @@ def cross_entropy_bits(log_probs: torch.Tensor, token_ids: torch.Tensor) -> torc
     return -log_probs.gather(1, token_ids.unsqueeze(1)).squeeze(1) / LOG2
 
 
-def compute_sequence_metrics(full: TeacherForcedOutput, compressed: TeacherForcedOutput, reference_ids: torch.Tensor) -> pd.DataFrame:
-    ref = reference_ids[0].to(full.log_probs.device)
-    h_full = entropy_bits(full.log_probs)
-    h_comp = entropy_bits(compressed.log_probs)
+def position_metrics(output: TeacherForcedOutput, reference_ids: torch.Tensor) -> pd.DataFrame:
+    """
+    One config's per-position teacher-forced quantities, in bits: `h`, the entropy of the
+    distribution predicting reference token i, and `ce`, the surprisal -log2 p(ref_i | x, ref_<i)
+    of the reference token under it. Row i of `output.log_probs` predicts ref_i
+    (`run_teacher_forced_task`).
+    """
+    ref = reference_ids[0].to(output.log_probs.device)
     return pd.DataFrame(
         {
             "position": range(len(ref)),
-            "h_full": h_full.tolist(),
-            "h_comp": h_comp.tolist(),
-            "IG": (h_comp - h_full).tolist(),
-            "KL": KL_bits(full.log_probs, compressed.log_probs).tolist(),
-            "ce_full": cross_entropy_bits(full.log_probs, ref).tolist(),
-            "ce_comp": cross_entropy_bits(compressed.log_probs, ref).tolist(),
+            "h": entropy_bits(output.log_probs).tolist(),
+            "ce": cross_entropy_bits(output.log_probs, ref).tolist(),
         }
     )
 

@@ -90,7 +90,7 @@ Per (task, ratio) -- sequence estimators (bits/sequence):
 For agent trajectories each task is one agent step (turn), so the sequence estimators
 above are already the per-step quantities.
 
-Per (task, kv_caching, ratio):
+Per (task, config) -- a config is `config_label` (full / compressed@r) with its `ratio` (0.0 for full):
   * confidence     = exp( -H_seq_nats / mean_length )                         bits/token geo-mean prob = 1/perplexity in (0,1]
   * primary_score  = token-F1 for hotpotqa;                                   benchmark metric used to score greedy answer vs gold, 
                                                                               in [0,1] see third_party/kvpress/evaluation/benchmarks/<dataset>/calculate_metrics.py
@@ -120,30 +120,34 @@ pool is instead N_pool = sum(grid) draws, cut into one disjoint block per N, so 
 points are independent.
 
   ===================================  outputs (both regimes)  ======================
-Each run writes two CSVs into the output dir:
+The run directory's store (see `run_dir.py`): config.json (with `regime`, `agentic`),
+records.csv, scorer_inputs.jsonl, and for sampled runs convergence.csv, draws/ and
+categories.csv. A config is always identified by `config_label` and `ratio` (0.0 for full);
+anything comparing a compressed config against full (KL, IG) sits on the compressed row only.
+
+  * records.csv
+      teacher_forced: one row per (task, config, position[, span]): h, ce, KL, IG,
+      cache_seq_length -- full once per task, then each compressed@r
+      sampled: one row per (task, config[, span]): H_seq(_se), H_seq_rb(_se), confidence,
+      KL_seq(_se), KL_seq_rb(_se), IG_seq(_se), IG_seq_rb(_se), greedy_length, gold,
+      predicted_answer, ...
+
+Derived from it (rebuilt by `replot_teacher_forced.py` / `replot_sampled.py` from the store alone):
 
   * comparison.csv
-      teacher_forced: one row per (task, compression ratio, aggregation) -- full vs 
-      compressed side by task_id, ratio, aggregation, h_full, h_comp, IG, KL, ce_full, 
-      ce_comp, excess_ce
+      teacher_forced: one row per (task, compressed config, aggregation) -- full vs
+      compressed side by side: h_full, h_comp, IG, KL, ce_full, ce_comp, excess_ce
 
-      sampled: one row per (task, compression ratio) -- full vs compressed side by 
-      side task_id, ratio, H_seq_full, H_seq_comp, IG_seq, KL_seq, 
-      confidence_full/confidence_comp, primary_score_full/primary_score_comp,
-      delta_primary_score
+      sampled: one row per (task, compressed config) -- full vs compressed side by
+      side: H_seq_full, H_seq_comp, IG_seq, KL_seq, confidence_full/confidence_comp,
+      primary_score_full/primary_score_comp, delta_primary_score
 
-  * per_config.csv: one row per (task, kv_caching=full/@compression ratio, compression
-    ratio) [ratio = NA for full]
-      teacher_forced: H_mean, ce_mean
-      sampled: H_seq, H_seq_se, confidence, KL_seq, KL_seq_se, predicted_answer, gold, 
-      primary_score, correct
+  * per_config.csv (sampled only): the records plus each task's scorer inputs and its
+    primary_score / error
 
-  * summary.csv: dataset-level, one row per compression ratio:
-      teacher_forced: one row per (compression ratio, aggregation)
-      sampled: one row per (compression ratio)
-
-`replot_teacher_forced.py` / `replot_sampled.py` rebuild all of the above for a 
-finished run from records.csv / per_config.csv respectively.
+  * summary.csv: dataset-level, one row per config:
+      teacher_forced: one row per (compressed config, aggregation)
+      sampled: one row per config
 
 Useful Dataset:
 MultiFieldQA-en (avg context window: 4,559 tokens)
@@ -154,7 +158,6 @@ Shell recipes (smoke tests, ssh/local runs, agent runs) live in `usage.md` next 
 """
 
 import glob
-import json
 import logging
 import sys
 from pathlib import Path
@@ -170,17 +173,15 @@ sys.path.insert(0, str(SRC_DIR))
 sys.path.append(str(SRC_DIR.parent / "third_party" / "kvpress" / "evaluation"))
 
 from agent.agent_utils import make_category_classifier  # noqa: E402
-from dataset.benchmark_tasks import Task, load_tasks, resolve_max_new_tokens  # noqa: E402
-from convergence import check_convergence_grid, default_convergence_grid  # noqa: E402
-from compression import SUPPORTED_PRESSES, load_model_and_tokenizer  # noqa: E402
-from output.entropy_plots import set_format  # noqa: E402
-from output.mc_shards import mc_shard_seed, mc_shard_sizes  # noqa: E402
+from compression import load_model_and_tokenizer  # noqa: E402
+from output.scores import TurnMatchScores  # noqa: E402
 from output.write_run_outputs import (  # noqa: E402
     add_folder_log_handler,
     summarize_sampled_run,
     summarize_teacher_forced_run,
 )
 from run_dir import RunDir  # noqa: E402
+from run_spec import RunSpec  # noqa: E402
 from sampled_run import run_sampled_tasks  # noqa: E402
 from teacher_forced_run import run_teacher_forced_tasks  # noqa: E402
 
@@ -214,6 +215,8 @@ def main(
     n_mc_samples: int = 200,
     n_mc_shards: int = 1,
     mc_shard: Optional[int] = None,
+    n_mc_trials: int = 1,
+    mc_trial: int = 0,
     mc_batch_size: Optional[int] = None,
     mc_score_batch_size: Optional[int] = None,
     mc_auto_batch: bool = True,
@@ -292,12 +295,20 @@ def main(
     across-task medians to `convergence_summary.csv` and two figures.
 
     `is_mc_nested` picks how those N draws are chosen. True (default) is the nested trace above,
-    where every N is the first N of the same draws. With False, the grid (given, or the
-    power-of-two default of `n_mc_samples`) is fixed first, and the pool size N_pool = sum of the
-    grid then *replaces* `n_mc_samples`. Each N gets its own disjoint block of the pool, in grid
-    order, so the points are independent. For example, "[16, 32, 64]" draws 112: N=16 from draws
+    where every N is the first N of the same draws. With False, `n_mc_samples` is N_max, the
+    largest block: the grid (given, or by default 2, 4, ..., the largest power of two <=
+    `n_mc_samples`) is fixed first, and the pool size N_pool = sum of the grid then *replaces*
+    `n_mc_samples` -- by default 2 + 4 + ... + N_max = 2 N_max - 2, e.g. 126 draws for 64. Each N
+    gets its own disjoint block of the pool, in grid order, so the points are independent. For example, "[16, 32, 64]" draws 112: N=16 from draws
     0..15, N=32 from 16..47, N=64 from 48..111. With MC shards, N_pool is split across them by
     `mc_shard_sizes`, and the merge run needs the same `is_mc_nested`/`convergence_grid`/`n_mc_samples`.
+
+    `n_mc_trials` T (disjoint only) repeats the whole N_pool draw T times with independent seeds,
+    so each N's estimate has T independent copies; the merge reports their spread as `se_mc`,
+    `ci_lo_mc`, `ci_hi_mc` (and `n_trials_mc`) beside the analytic `se` and the bootstrap. Each
+    trial runs as its own jobs: `mc_trial` t picks which one this job draws (draws numbered from
+    t * N_pool). Trial 0 is seeded exactly as a run without trials, so an earlier run is trial 0
+    and only trials 1..T-1 need drawing; the merge run takes the same `n_mc_trials`.
 
     `aggregate=False` stops after the per-task work (`records.csv`, `convergence.csv`, draws)
     and skips the across-task summary CSVs and figures, e.g. for one SLURM array job per task.
@@ -306,8 +317,8 @@ def main(
     `merge_from` is a glob of such per-job dirs, e.g. ".../convergence/task_*": their
     per-task files are combined into `output_dir` (see `RunDir.merge_shards`) and only the
     aggregation runs -- no model is loaded, and tasks no shard finished are left out rather
-    than run. Pass the same dataset args the shards used (minus `task_ids`) so the benchmark
-    scorers get each task's raw dataset row.
+    than run. The scores come from the scorer inputs each shard stored with its tasks; pass the
+    same dataset args the shards used (minus `task_ids`) so the merge sees the same task list.
 
     `press_name` picks the eviction policy from `compression.SUPPORTED_PRESSES` (a vetted subset of
     kvpress's `PRESS_REGISTRY`); the ratio sweep, both regimes and every metric are unchanged by it.
@@ -340,103 +351,35 @@ def main(
     taxonomy that starts fresh and is discarded); `category_cache_path` similarly persists the
     command -> category cache across runs so identical commands are never re-classified.
     """
-    run_args = dict(locals())  # exact keyword args main() got (incl. defaults); capture before any locals
+    # The exact keyword args main() got (incl. defaults), validated and grouped (`run_spec`).
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
-    assert isinstance(is_mc_nested, bool), f"--is_mc_nested must be True or False, got {is_mc_nested!r}"
-    grid = None
-    if convergence_grid is not None:
-        grid = [int(n) for n in (json.loads(convergence_grid) if isinstance(convergence_grid, str) else convergence_grid)]
-    if not teacher_forcing and not is_mc_nested:
-        # Fix the grid before the sample size changes, so no later default_convergence_grid
-        # fallback (shards, process_task_sampled, the merge) recomputes it from N_pool.
-        if grid is None:
-            grid = default_convergence_grid(n_mc_samples)
-        n_pool = sum(grid)
-        if n_pool != n_mc_samples:
-            log = logger.warning if convergence_grid is not None else logger.info
-            log(f"is_mc_nested=False: drawing N_pool = sum({grid}) = {n_pool} samples instead of --n_mc_samples {n_mc_samples}")
-        n_mc_samples = n_pool
-    if n_mc_shards > 1:
-        assert mc_shard is not None and 0 <= mc_shard < n_mc_shards, f"--mc_shard must be in [0, {n_mc_shards})"
-        assert not teacher_forcing, "--n_mc_shards is for the sampled regime"
-        # combine_mc_shards pools the sequence metrics only: H_cat/KL_cat would stay sub-batch 0's,
-        # under the pooled n_mc_samples, and categories.csv numbers every sub-batch's draws from 0.
-        assert category_model is None, "--category_model can't be split: H_cat/KL_cat aren't pooled across --n_mc_shards"
-    torch.manual_seed(seed if n_mc_shards == 1 else mc_shard_seed(seed, mc_shard))
-    # Validated up front: the plots are the last thing this writes, and an unsupported format
-    # should not surface after the GPU work is already done.
-    set_format(fig_format)
-    # Same reasoning: fail before the model loads rather than at the first compressed ratio.
-    assert press_name in SUPPORTED_PRESSES, (
-        f"--press_name must be one of {SUPPORTED_PRESSES}, got {press_name!r}"
-    )
+    run(RunSpec.from_flags(**locals()))
 
-    ratios = eval(compression_ratios) if isinstance(compression_ratios, str) else list(compression_ratios)
-    if not teacher_forcing:
-        check_convergence_grid(
-            grid if grid is not None else default_convergence_grid(n_mc_samples), n_mc_samples, is_mc_nested
-        )
-    mode_suffix = "decode" if decoding_compression_interval is not None else "prefill"
-    regime_suffix = "tf" if teacher_forcing else "sampled"
-    out_dir = Path(output_dir)
-    if f"{regime_suffix}_{mode_suffix}" in out_dir.parts or output_dir.endswith(f"{regime_suffix}_{mode_suffix}"):
-        out_dir.mkdir(parents=True, exist_ok=True)
-    else:
-        out_dir = out_dir.with_name(f"{out_dir.name}_{regime_suffix}_{mode_suffix}")
-        out_dir.mkdir(parents=True, exist_ok=True)
 
-    run_dir = RunDir.create(
-        out_dir, "teacher_forced" if teacher_forcing else "sampled", agentic=trajectory_path is not None,
-        run_args=run_args,
-    )
-    add_folder_log_handler(out_dir)  # fallback log in the results folder; coexists with `tee`
-    logger.info(f"Writing results to {out_dir}")
+def run(spec: RunSpec) -> None:
+    """One run: its per-task work (resumable, sharded or merged) and, with `spec.aggregate`, the
+    across-task summary. See `main` for what every setting means."""
+    torch.manual_seed(spec.torch_seed)
+    run_dir = RunDir.create(spec.output_dir, spec.regime, agentic=spec.tasks.agentic, run_args=spec.args)
+    add_folder_log_handler(spec.output_dir)  # fallback log in the results folder; coexists with `tee`
+    logger.info(f"Writing results to {spec.output_dir}")
 
-    if context is not None and question is not None:
-        tasks = [Task(task_id="0", context=context, question=question, answer=answer)]
-    else:
-        tasks = load_tasks(dataset, data_dir, dataset_split, dataset_path, n_samples, trajectory_path)
-    if trajectory_path is not None and turn_stride > 1:
-        # Same indexing as agent_unroll's `load_agent_branches(...)[::turn_stride]`, so the
-        # task_ids here are the branch turns of its unroll.csv.
-        tasks = tasks[::turn_stride]
-    if task_ids is not None:
-        keep = {str(t) for t in (json.loads(task_ids) if isinstance(task_ids, str) else task_ids)}
-        missing = keep - {task.task_id for task in tasks}
-        assert not missing, f"--task_ids {sorted(missing)} not among the {len(tasks)} loaded task(s); raise --n_samples"
-        tasks = [task for task in tasks if task.task_id in keep]
+    tasks = spec.tasks.load()
     logger.info(f"Loaded {len(tasks)} task(s)")
 
-    # dataset_key indexes SCORER_REGISTRY; None for ad-hoc --context/--question or local
-    # --dataset_path data, which have no registered benchmark scorer. Agent turns have one
-    # ("agent") even though they have no DATASET_REGISTRY entry, since they are not loaded
-    # from HF.
-    if trajectory_path is not None:
-        dataset_key = "agent"
-    else:
-        dataset_key = None if (context is not None or dataset_path is not None) else dataset
-    # Names the run in the MC batch-size and OOM back-off logs: the agent runs keep each
-    # trajectory in a directory named after its SWE-bench instance.
-    if trajectory_path is not None:
-        run_label = Path(trajectory_path).parent.name
-    elif dataset_path is not None:
-        run_label = Path(dataset_path).stem
-    else:
-        run_label = f"{dataset}/{data_dir}" if context is None else "adhoc"
-    # Raw dataset rows for every task, captured before the resume filter below drops the
-    # already-completed ones, so the benchmark scorers can read their answer/task/... columns.
-    raw_by_id = {task.task_id: (task.raw or {}) for task in tasks}
-
     # The store is incremental and resumable per task; the headline CSVs are derived from it.
-    if merge_from is not None:
-        run_dir.merge_shards(
-            [RunDir.open(d) for d in sorted(glob.glob(merge_from)) if Path(d).is_dir()], grid, is_mc_nested
-        )
+    if spec.merge_from is not None:
+        sampling = spec.sampling
+        grid = list(sampling.pool_grid) if sampling is not None else None
+        nested = sampling.is_mc_nested if sampling is not None else True
+        n_trials = sampling.n_trials if sampling is not None else 1
+        shards = [RunDir.open(d) for d in sorted(glob.glob(spec.merge_from)) if Path(d).is_dir()]
+        run_dir.merge_shards(shards, grid, nested, n_trials)
     completed = run_dir.completed_task_ids()
     if completed:
         tasks = [task for task in tasks if task.task_id not in completed]
         logger.info(f"Resuming: {len(completed)} task(s) already stored, {len(tasks)} remaining")
-    if merge_from is not None and tasks:
+    if spec.merge_from is not None and tasks:
         # Merge-only: a shard that is missing a task timed out or crashed; rerun that array
         # index rather than silently computing it here (likely on a CPU node).
         logger.warning(f"merge: no shard finished task(s) {[t.task_id for t in tasks]}; aggregating without them")
@@ -445,57 +388,40 @@ def main(
     # Load the model only if there is per-task work left: an `aggregate`-only rerun of a
     # finished dir (or one whose shards were merged into it) then needs no GPU at all.
     if tasks:
-        model_, tokenizer = load_model_and_tokenizer(model, device)
-        max_new_tokens = resolve_max_new_tokens(max_new_tokens, max_reference_tokens, tasks)
+        model, tokenizer = load_model_and_tokenizer(spec.model, spec.device)
+        budget = spec.budget.resolved(tasks)
 
-    if not teacher_forcing:
+    summary = spec.summary
+    if spec.regime == "sampled":
         # ---- sampled regime: entropy H(Y|x) + benchmark accuracy + calibration ----
         if tasks:
             # Built once, shared by every task: the cache and any taxonomy growth (new LLM-proposed
             # categories) both need to accumulate across the whole run, not reset per task. `None`
-            # keeps this module free of any litellm/network dependency, matching `compute_sequence_KL
-            # =False` -> no extra inference pass.
+            # keeps this module free of any litellm/network dependency.
             classify_fn, persist_categories = None, None
-            if category_model is not None:
+            if spec.category_model is not None:
                 classify_fn, persist_categories = make_category_classifier(
-                    category_model, category_taxonomy_path, category_cache_path
+                    spec.category_model, spec.category_taxonomy_path, spec.category_cache_path
                 )
-
-            # A sub-batch draws its share only, and traces convergence over that share (the merge
-            # re-traces the pooled draws). Disjoint blocks keep the whole grid: convergence_table
-            # skips the blocks past the share.
-            shard_sizes = mc_shard_sizes(n_mc_samples, n_mc_shards)
-            shard_k = mc_shard if n_mc_shards > 1 else 0
-            shard_n, draw_offset = shard_sizes[shard_k], sum(shard_sizes[:shard_k])
-            shard_grid = grid
-            if n_mc_shards > 1 and is_mc_nested:
-                shard_grid = [n for n in (grid or default_convergence_grid(n_mc_samples)) if n <= shard_n]
             run_sampled_tasks(
-                model_, tokenizer, tasks, run_dir, ratios, press_name, n_sink, shard_n, max_new_tokens,
-                max_context_length, decoding_compression_interval, decoding_target_size, compute_sequence_KL,
-                mc_batch_size, classify_fn, shard_grid, mc_score_batch_size,
-                mc_auto_batch=mc_auto_batch, mc_memory_margin=mc_memory_margin,
-                mc_memory_reserve_gib=mc_memory_reserve_gib, run_label=run_label,
-                after_task=persist_categories,
-                mc_shard=mc_shard if n_mc_shards > 1 else None, n_mc_shards=n_mc_shards,
-                draw_offset=draw_offset, is_mc_nested=is_mc_nested,
+                model, tokenizer, tasks, run_dir, spec.compression, budget, spec.sampling, classify_fn,
+                spec.tasks.label, after_task=persist_categories,
             )
-        if aggregate:
+        if spec.aggregate:
+            # Scored from the scorer inputs stored with each task, so tasks finished by an
+            # earlier job or by the merged shards are scored the same as this job's.
+            scores = TurnMatchScores(run_dir.scorer_inputs(), spec.dataset_key, summary.ece_metric, summary.compute_bertscore)
             summarize_sampled_run(
-                out_dir, raw_by_id, dataset_key, ece_metric, compute_bertscore, n_ece_bins,
-                ece_bin_strategy, compute_sequence_KL, n_mc_samples,
+                run_dir, scores, summary.n_ece_bins, summary.ece_bin_strategy, spec.sampling.compute_sequence_KL,
+                spec.sampling.pool_draws, summary.style,
             )
 
     # ---- teacher-forced regime: per-position entropy / KL / cross-entropy ----
     else:
         if tasks:
-            run_teacher_forced_tasks(
-                model_, tokenizer, tasks, run_dir, ratios, press_name, n_sink, max_new_tokens,
-                max_reference_tokens, max_context_length, decoding_compression_interval, decoding_target_size,
-            )
-        if aggregate:
-            summarize_teacher_forced_run(out_dir, ratios, n_sink, press_name)
-
+            run_teacher_forced_tasks(model, tokenizer, tasks, run_dir, spec.compression, budget)
+        if spec.aggregate:
+            summarize_teacher_forced_run(run_dir, spec.compression.n_sink, spec.compression.press_name, summary.style)
 
 if __name__ == "__main__":
     Fire(main)

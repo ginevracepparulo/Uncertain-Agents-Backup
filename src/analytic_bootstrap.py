@@ -42,6 +42,8 @@ import numpy as np
 import pandas as pd
 import typer
 
+from run_dir import RunDir
+
 logger = logging.getLogger(__name__)
 
 SE_GRID = (1, 2, 4, 8, 16, 32, 64, 128, 256)
@@ -112,7 +114,7 @@ def task_quantities(draws: pd.DataFrame, ids: dict) -> list[Quantity]:
     H_full = paired_pool(draws, "full", H_METRICS)
     if H_full is not None:
         out.append(Quantity({**ids, "ratio": float("nan"), "config_label": "full", "quantity": "H_full"}, [H_full], [1]))
-    compressed = draws[draws["kv_caching"] == "compressed"][["config_label", "ratio"]].drop_duplicates()
+    compressed = draws[draws["config_label"] != "full"][["config_label", "ratio"]].drop_duplicates()
     for config_label, ratio in compressed.sort_values("ratio").itertuples(index=False):
         cell = {**ids, "ratio": float(ratio), "config_label": config_label}
         H_comp = paired_pool(draws, config_label, H_METRICS)
@@ -192,16 +194,19 @@ def pool_study(
 
 
 def load_draws(paths: list[Path]) -> pd.DataFrame:
-    """Every `draws/task_*.parquet` under the given run directories (searched recursively), plus
-    any parquet files named directly, tagged with `run_dir` = the directory holding `draws/`.
-    Agent runs also store each draw's reasoning/action terms (a `span` column); the study is over
-    the whole draw, so only the `all` rows are kept."""
-    files = []
+    """The draws of every run directory at or under the given paths (`RunDir.find`), plus any
+    parquet files named directly, tagged with `run_dir`. Agent runs also store each draw's
+    reasoning/action terms (a `span` column); the study is over the whole draw, so only the `all`
+    rows are kept."""
+    frames = []
     for path in paths:
-        files += sorted(path.rglob("draws/task_*.parquet")) if path.is_dir() else [path]
-    if not files:
-        raise FileNotFoundError(f"no draws/task_*.parquet under {[str(p) for p in paths]}")
-    frames = [pd.read_parquet(f).assign(run_dir=str(f.parent.parent)) for f in files]
+        if path.is_dir():
+            frames += [run.draws().assign(run_dir=str(run.path)) for run in RunDir.find(path)]
+        else:
+            frames.append(pd.read_parquet(path).assign(run_dir=str(path.parent.parent)))
+    frames = [f for f in frames if not f.empty]
+    if not frames:
+        raise FileNotFoundError(f"no draws in any run directory under {[str(p) for p in paths]}")
     draws = pd.concat(frames, ignore_index=True).astype({"task_id": str})
     if "span" in draws.columns:
         draws = draws[draws["span"].isna() | (draws["span"] == "all")].drop(columns="span")

@@ -3,7 +3,7 @@
 
 """
 Teacher-forced aggregation: collapse the per-position records over positions (mean or sum) and
-then across tasks, into the comparison, per_config and summary frames.
+then across tasks, into the comparison and summary frames.
 """
 
 import pandas as pd
@@ -77,13 +77,13 @@ def aggregate_teacher_forced_task_metrics(records: pd.DataFrame, how: str = "mea
     estimands.
     """
     _check_aggregation(how)
-    per_task = records.groupby(["ratio", "task_id"])[METRIC_COLUMNS].agg(how).reset_index()
-    summary = per_task.groupby("ratio")[METRIC_COLUMNS].agg(["mean", "std"])
+    per_task = records.groupby(["config_label", "ratio", "task_id"])[METRIC_COLUMNS].agg(how).reset_index()
+    summary = per_task.groupby(["config_label", "ratio"])[METRIC_COLUMNS].agg(["mean", "std"])
     summary.columns = [f"{CANONICAL_METRIC_NAMES.get(m, m)}_{stat}" for m, stat in summary.columns]
     summary = summary.reset_index()
     summary["excess_ce"] = summary["ce_comp_mean"] - summary["ce_full_mean"]
-    summary["n_tasks"] = per_task.groupby("ratio").size().values
-    summary.insert(1, "aggregation", TF_POSITION_AGGREGATION[how])
+    summary["n_tasks"] = per_task.groupby(["config_label", "ratio"]).size().values
+    summary.insert(2, "aggregation", TF_POSITION_AGGREGATION[how])
     return summary
 
 
@@ -99,35 +99,31 @@ def build_tf_comparison(per_position: pd.DataFrame, how: str = "mean") -> pd.Dat
     """
     _check_aggregation(how)
     agg = (
-        per_position.groupby(["task_id", "ratio"])
+        per_position.groupby(["task_id", "config_label", "ratio"])
         .agg(**{metric: (metric, how) for metric in METRIC_COLUMNS})
         .reset_index()
     )
     agg["excess_ce"] = agg["ce_comp"] - agg["ce_full"]
-    agg.insert(0, "regime", "teacher_forced")
     agg.insert(3, "aggregation", TF_POSITION_AGGREGATION[how])
     return agg
 
 
-def build_tf_per_config(per_position: pd.DataFrame) -> pd.DataFrame:
+def paired_positions(records: pd.DataFrame) -> pd.DataFrame:
     """
-    Teacher-forced `per_config` layout: one row per (task, kv_caching, ratio), with mean
-    predictive entropy per token and mean surprisal of the gold reference. `full` (computed
-    once per task) is one row with ratio=NaN; each compressed ratio adds a row.
+    The teacher-forced records (one row per task, config and position: `full` once, then each
+    `compressed@r`) as one row per (task, compressed ratio, position) with `full` and the
+    compressed config side by side -- `h_full`/`h_comp`, `ce_full`/`ce_comp`,
+    `cache_seq_length_full`/`_comp`, and the compressed row's `IG` and `KL` -- the layout every
+    teacher-forced aggregation and figure reads.
     """
-    compressed = (
-        per_position.groupby(["task_id", "ratio"])
-        .agg(h_mean=("h_comp", "mean"), ce_mean=("ce_comp", "mean"))
-        .reset_index()
+    keys = ["task_id", "position"] + (["span"] if "span" in records.columns else [])
+    full = records[records["config_label"] == "full"][keys + ["h", "ce", "cache_seq_length"]].rename(
+        columns={"h": "h_full", "ce": "ce_full", "cache_seq_length": "cache_seq_length_full"}
     )
-    compressed["kv_caching"] = "compressed"
-    full = (
-        per_position.groupby("task_id")
-        .agg(h_mean=("h_full", "mean"), ce_mean=("ce_full", "mean"))
-        .reset_index()
+    compressed = records[records["config_label"] != "full"].rename(
+        columns={"h": "h_comp", "ce": "ce_comp", "cache_seq_length": "cache_seq_length_comp"}
     )
-    full["kv_caching"] = "full"
-    full["ratio"] = float("nan")
-    out = pd.concat([full, compressed], ignore_index=True)
-    out.insert(0, "regime", "teacher_forced")
-    return out[["regime", "task_id", "kv_caching", "ratio", "h_mean", "ce_mean"]]
+    paired = compressed.merge(full, on=keys, how="inner")
+    columns = ["task_id", "config_label", "ratio", "position", *keys[2:], *METRIC_COLUMNS,
+               "cache_seq_length_full", "cache_seq_length_comp"]
+    return paired[columns]

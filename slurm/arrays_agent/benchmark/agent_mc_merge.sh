@@ -69,11 +69,8 @@ for INSTANCE_ID in "${INSTANCE_IDS[@]}"; do
         2>&1 | tee "$BASE/entropy/merge_log.log"
 
     if [[ -f "$BASE/unroll.csv" ]]; then
-        python src/agent/entropy_by_outcome.py \
-            --trajectory_path "$TRAJ" \
+        python src/agent/calibrate_against_rollouts.py \
             --base_dir "$BASE" \
-            --turn_stride $TURN_STRIDE \
-            --n_mc_samples $N_MC \
             2>&1 | tee -a "$BASE/entropy/merge_log.log"
     else
         echo "no $BASE/unroll.csv yet (agent_unroll.sh not finished): skipping the by-outcome plots"

@@ -12,10 +12,13 @@ with 18 pt type throughout, so the files drop into a document at 1:1 scale
 without per-figure rescaling -- which is what would otherwise make the nominal
 18 pt render at a different size in each figure.
 
-The file format is `DEFAULT_FORMAT` unless a caller selects another one through
-`set_format`; the size and type above are identical either way.
+Every public function takes a keyword-only `style` (`FigureStyle`): the file format
+(`DEFAULT_FORMAT` unless chosen otherwise; the size and type above are identical either way),
+whether to also write PGFPlots source, and the figure-text overrides. One `FigureStyle` is
+built at a script's entry point and passed down, so what a figure is drawn with is visible at
+every call rather than held in module state.
 
-`set_tikz` additionally writes each figure as PGFPlots source (`.tex`) next to
+With `tikz`, each figure is also written as PGFPlots source (`.tex`) next to
 the image file. That output is deliberately *not* held to the sizing contract
 above: a `.tex` figure takes its fonts from the surrounding document and its
 width from `\\textwidth` at compile time, which is the reason to emit it at all.
@@ -25,7 +28,7 @@ import itertools
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional, Union
 
@@ -51,9 +54,6 @@ SUPPORTED_FORMATS = ("png", "svg", "pdf")
 DEFAULT_FORMAT = "png"
 PNG_DPI = 200  # ~2400 px across a 30.55 cm figure; the vector formats ignore it
 
-FIG_FORMAT = DEFAULT_FORMAT
-
-EMIT_TIKZ = False
 
 # Applied at import, so every figure this module draws inherits it. Set on all text
 # elements rather than `font.size` alone: the tick/legend/title sizes default to
@@ -74,45 +74,50 @@ plt.rcParams.update(
 )
 
 
-def set_format(fig_format: str) -> None:
+@dataclass(frozen=True)
+class FigureStyle:
     """
-    Choose the file format every figure in this module is written in. Call once from a
-    script's entry point, before any plotting.
+    How a run's figures are written: one for a whole run, built at the script's entry point
+    (`FigureStyle.create`) and passed to every plotting function as `style`.
 
-    Module-level rather than an argument on each plotting function: it is one choice for a
-    whole run, and threading it through the nine public functions would put an argument on
-    every call site to repeat the same value. It also matches how this module already
-    handles style -- the rcParams block above is global too.
+    attrs:
+        fig_format: the image format, one of `SUPPORTED_FORMATS`
+        tikz: also write each figure as PGFPlots source (`<stem>.tex`) beside the image. A
+            toggle rather than a fourth format because the two outputs are complementary: the
+            `.tex` goes into the document, and the image beside it stays viewable without a
+            LaTeX run -- which matters, because the conversion is lossy for some figures (`_save`).
+        labels: figure-text overrides, see `_labels`. Maps a plotting-function name
+            (`"plot_reliability"`) or a figure stem (`"distortion_traces_per_task_sum"`) to a
+            `{key: text}` dict; the valid keys of each function are its `*_LABELS` constant. A
+            stem entry applies only to the call that writes that stem, which is what tells apart
+            the several calls a writer makes to the same function -- the teacher-forced mean and
+            sum variants, the RB step traces. Texts may contain `{field}` placeholders, filled per
+            figure (`{n_tasks}`, `{ratio}`, ...); each `*_LABELS` constant shows which fields its
+            defaults use. Braces that are not a known field are left alone, so LaTeX passes through.
     """
-    global FIG_FORMAT
 
-    fig_format = fig_format.lower().lstrip(".")
-    if fig_format not in SUPPORTED_FORMATS:
-        raise ValueError(f"fig_format must be one of {SUPPORTED_FORMATS}, got {fig_format!r}")
-    FIG_FORMAT = fig_format
-    plt.rcParams["savefig.format"] = fig_format
+    fig_format: str = DEFAULT_FORMAT
+    tikz: bool = False
+    labels: dict = field(default_factory=dict)
 
-
-def set_tikz(enabled: bool) -> None:
-    """
-    Also write every figure as PGFPlots source (`<stem>.tex`) beside the image file.
-
-    Module-level and set once from a script's entry point, for the same reason as `set_format`.
-    It is a toggle rather than a fourth `SUPPORTED_FORMATS` value because the two outputs are
-    complementary: the `.tex` is what goes into the document, and the image beside it stays
-    viewable without a LaTeX run -- which matters here, because the conversion is lossy for
-    some of the figures below (see `_save`).
-    """
-    global EMIT_TIKZ
-
-    if enabled:
-        # Import eagerly so a missing dependency fails here, at the entry point, rather than
-        # after the first few figures have already been written.
-        import tikzplotlib  # noqa: F401
-    EMIT_TIKZ = enabled
+    @classmethod
+    def create(
+        cls, fig_format: str = DEFAULT_FORMAT, tikz: bool = False,
+        labels: Optional[Union[str, Path, dict]] = None,
+    ) -> "FigureStyle":
+        """Validate the choices at the entry point, so a bad format or a missing tikzplotlib
+        fails before anything is computed rather than after the first figures are written.
+        `labels` is a dict, or the path of a JSON file holding one (`load_labels`)."""
+        fig_format = fig_format.lower().lstrip(".")
+        if fig_format not in SUPPORTED_FORMATS:
+            raise ValueError(f"fig_format must be one of {SUPPORTED_FORMATS}, got {fig_format!r}")
+        if tikz:
+            import tikzplotlib  # noqa: F401
+        overrides = load_labels(labels)
+        return cls(fig_format, tikz, {name: dict(texts) for name, texts in overrides.items()})
 
 
-def _figure_path(output_dir: Path, stem: str) -> Path:
+def _figure_path(output_dir: Path, stem: str, style: FigureStyle) -> Path:
     """
     Output path for a figure, with the currently selected format appended.
 
@@ -121,13 +126,13 @@ def _figure_path(output_dir: Path, stem: str) -> Path:
     below embed a compression ratio (`cache_composition_ratio_0.5`), and matplotlib would
     read that trailing `.5` as an extension named "5" and fail.
     """
-    return output_dir / f"{stem}.{FIG_FORMAT}"
+    return output_dir / f"{stem}.{style.fig_format}"
 
 
-def _save(fig, output_dir: Path, stem: str) -> None:
+def _save(fig, output_dir: Path, stem: str, style: FigureStyle) -> None:
     """
     The single point where a figure reaches disk: the image file always, plus PGFPlots
-    source when `set_tikz` is on. Called before `plt.close(fig)` -- the tikz conversion
+    source when `style.tikz` is on. Called before `plt.close(fig)` -- the tikz conversion
     walks the live artists, so it cannot run on a closed figure.
 
     Checked against tikzplotlib 0.10.1.post13 / matplotlib 3.11 on the sampled figures: the
@@ -143,9 +148,9 @@ def _save(fig, output_dir: Path, stem: str) -> None:
 
     Compiling the output needs `\\usepackage{pgfplots}` and `\\usepgfplotslibrary{groupplots}`.
     """
-    fig.savefig(_figure_path(output_dir, stem))
+    fig.savefig(_figure_path(output_dir, stem, style))
 
-    if EMIT_TIKZ:
+    if style.tikz:
         import tikzplotlib
 
         # No axis_width/axis_height: sizing is the document's job (see the module docstring).
@@ -155,35 +160,9 @@ def _save(fig, output_dir: Path, stem: str) -> None:
         tikzplotlib.save(output_dir / f"{stem}.tex", figure=fig, float_format=".5g")
 
 
-# Figure-text overrides for a whole run, set once by `set_labels`; see `_labels` for how they
-# combine with a function's defaults and its own `labels` argument.
-LABEL_OVERRIDES: dict[str, dict[str, str]] = {}
-
-
-def set_labels(overrides: Optional[dict[str, dict[str, str]]]) -> None:
-    """
-    Override titles and axis labels for every figure drawn after this call, without threading a
-    `labels` argument through the writers that call the plotting functions (the replot scripts
-    reach most figures through `write_run_outputs.write_*_outputs`).
-
-    `overrides` maps a plotting-function name (`"plot_reliability"`) or a figure stem
-    (`"distortion_traces_per_task_sum"`) to a `{key: text}` dict. The valid keys of each function
-    are its `*_LABELS` constant. A stem entry applies only to the call that writes that stem
-    (passed as its combined `stem`), which is what tells apart the several calls a writer makes
-    to the same function -- the teacher-forced mean and sum variants, the RB step traces.
-
-    Texts may contain `{field}` placeholders, filled per figure (`{n_tasks}`, `{ratio}`, ...);
-    each `*_LABELS` constant shows which fields its defaults use. Braces that are not a known
-    field are left alone, so LaTeX in a label passes through.
-    """
-    global LABEL_OVERRIDES
-
-    LABEL_OVERRIDES = {name: dict(texts) for name, texts in (overrides or {}).items()}
-
-
 def load_labels(source: Optional[Union[str, Path, dict]]) -> dict[str, dict[str, str]]:
     """
-    A `set_labels` mapping from a replot script's `--labels`: a dict as-is (Fire parses an inline
+    `FigureStyle.labels` from a script's `--labels`: a dict as-is (Fire parses an inline
     `--labels='{"plot_reliability": {"title": "..."}}'` into one), else the path of a JSON file.
     """
     if source is None:
@@ -194,14 +173,18 @@ def load_labels(source: Optional[Union[str, Path, dict]]) -> dict[str, dict[str,
         return json.load(handle)
 
 
-def _labels(function: str, defaults: dict[str, str], labels: Optional[dict[str, str]], stem: Optional[str] = None) -> dict[str, str]:
+def _labels(
+    function: str, defaults: dict[str, str], labels: Optional[dict[str, str]], stem: Optional[str] = None,
+    style: Optional[FigureStyle] = None,
+) -> dict[str, str]:
     """
-    The texts a figure is drawn with: `defaults`, then `set_labels` entries for `function`, then
-    those for `stem`, then the call's own `labels` -- most specific wins. An unknown key raises
+    The texts a figure is drawn with: `defaults`, then `style.labels` entries for `function`,
+    then those for `stem`, then the call's own `labels` -- most specific wins. An unknown key raises
     rather than being ignored, so a typo does not silently leave the default in place.
     """
     merged = dict(defaults)
-    for source in (LABEL_OVERRIDES.get(function), LABEL_OVERRIDES.get(stem) if stem else None, labels):
+    overrides = style.labels if style is not None else {}
+    for source in (overrides.get(function), overrides.get(stem) if stem else None, labels):
         if not source:
             continue
         unknown = sorted(set(source) - set(defaults))
@@ -243,7 +226,7 @@ def _draw_summary_panel(ax, x, mean, std, ylabel: str, title: str, xlabel: str) 
     ax.set_title(title)
 
 
-def _render_summary_panels(panels: list[tuple], output_dir: Path, combined: str, separate: tuple) -> None:
+def _render_summary_panels(panels: list[tuple], output_dir: Path, combined: str, separate: tuple, *, style: FigureStyle) -> None:
     """
     Write the panels twice: side by side in one figure, and each on its own.
 
@@ -252,24 +235,24 @@ def _render_summary_panels(panels: list[tuple], output_dir: Path, combined: str,
     two-panel figure would be scaled down or cropped. Same data and same axes either way, so
     the two forms can never disagree.
 
-    `combined` and `separate` are filename stems; the extension comes from `set_format`.
+    `combined` and `separate` are filename stems; the extension comes from `style.fig_format`.
     """
     fig, axes = plt.subplots(1, len(panels), figsize=FIGSIZE, squeeze=False)
     for ax, panel in zip(axes[0], panels):
         _draw_summary_panel(ax, *panel)
     fig.tight_layout()
-    _save(fig, output_dir, combined)
+    _save(fig, output_dir, combined, style=style)
     plt.close(fig)
 
     for panel, stem in zip(panels, separate):
         fig, ax = plt.subplots(figsize=FIGSIZE)
         _draw_summary_panel(ax, *panel)
         fig.tight_layout()
-        _save(fig, output_dir, stem)
+        _save(fig, output_dir, stem, style=style)
         plt.close(fig)
 
 
-def _plot_KL_spread(groups: list, ratios: list, output_dir: Path, stem: str, text: dict[str, str], zero_line: bool) -> None:
+def _plot_KL_spread(groups: list, ratios: list, output_dir: Path, stem: str, text: dict[str, str], zero_line: bool, *, style: FigureStyle) -> None:
     fig, ax = plt.subplots(figsize=FIGSIZE)
     ax.boxplot(groups, tick_labels=[str(r) for r in ratios])
     if zero_line:
@@ -278,7 +261,7 @@ def _plot_KL_spread(groups: list, ratios: list, output_dir: Path, stem: str, tex
     ax.set_ylabel(text["spread_ylabel"])
     ax.set_title(text["spread_title"])
     fig.tight_layout()
-    _save(fig, output_dir, stem)
+    _save(fig, output_dir, stem, style=style)
     plt.close(fig)
 
 
@@ -292,7 +275,7 @@ def plot_dataset_summary(
     combined_stem: str = DISTORTION_COMBINED_STEM,
     panel_stems: tuple[str, str] = DISTORTION_PANEL_STEMS,
     spread_stem: str = KL_SPREAD_STEM,
-    labels: Optional[dict[str, str]] = None,
+    labels: Optional[dict[str, str]] = None, style: FigureStyle,
 ) -> None:
     """
     Dataset-level IG and KL against compression ratio, plus the spread of KL across tasks.
@@ -304,12 +287,12 @@ def plot_dataset_summary(
     than derived, because its wording names the *position* aggregation ("per-task mean KL")
     which `unit` alone cannot convey.
 
-    `labels` overrides `DISTORTION_SUMMARY_LABELS` (see `set_labels`); `spread_ylabel` is only
+    `labels` overrides `DISTORTION_SUMMARY_LABELS` (see `FigureStyle.labels`); `spread_ylabel` is only
     that key's default.
     """
     text = _labels(
         "plot_dataset_summary", {**DISTORTION_SUMMARY_LABELS, "spread_ylabel": spread_ylabel}, labels, combined_stem
-    )
+    , style=style)
     text = {key: _fill(value, unit=unit) for key, value in text.items()}
     _render_summary_panels(
         [
@@ -317,13 +300,13 @@ def plot_dataset_summary(
             (summary["ratio"], summary["KL_mean"], summary["KL_std"], text["KL_ylabel"], text["KL_title"], text["xlabel"]),
         ],
         output_dir, combined_stem, panel_stems,
-    )
+     style=style)
 
     ratios = sorted(per_task["ratio"].unique())
     _plot_KL_spread(
         [per_task.loc[per_task["ratio"] == r, "KL"] for r in ratios], ratios, output_dir, spread_stem, text,
         zero_line=False,
-    )
+     style=style)
 
 
 POSITION_TRACES_LABELS = {
@@ -341,7 +324,7 @@ POSITION_TRACES_LABELS = {
 
 
 def plot_position_traces(
-    records: pd.DataFrame, ratio: float, output_dir: Path, labels: Optional[dict[str, str]] = None
+    records: pd.DataFrame, ratio: float, output_dir: Path, labels: Optional[dict[str, str]] = None, *, style: FigureStyle
 ) -> None:
     """
     IG_t and KL_t against position t in the reference sequence, one line per task.
@@ -361,7 +344,7 @@ def plot_position_traces(
     n_tasks = subset["task_id"].nunique()
     text = {
         key: _fill(value, ratio=ratio, n_tasks=n_tasks)
-        for key, value in _labels("plot_position_traces", POSITION_TRACES_LABELS, labels, stem).items()
+        for key, value in _labels("plot_position_traces", POSITION_TRACES_LABELS, labels, stem, style=style).items()
     }
 
     fig, axes = plt.subplots(2, 1, figsize=FIGSIZE, sharex=True)
@@ -376,7 +359,7 @@ def plot_position_traces(
     axes[1].set_xlabel(text["xlabel"])
     fig.suptitle(text["suptitle"])
     fig.tight_layout()
-    _save(fig, output_dir, stem)
+    _save(fig, output_dir, stem, style=style)
     plt.close(fig)
 
 
@@ -388,33 +371,32 @@ CACHE_COMPOSITION_LABELS = {
 
 
 def plot_cache_composition(
-    records: pd.DataFrame, ratio: float, n_sink: int, output_dir: Path, max_tasks: int = 40,
-    labels: Optional[dict[str, str]] = None,
+    layouts: pd.DataFrame, ratio: float, n_sink: int, output_dir: Path, max_tasks: int = 40,
+    labels: Optional[dict[str, str]] = None, *, style: FigureStyle,
 ) -> None:
     """
-    Where the StreamingLLM sink/eviction boundary falls inside the *original context*
-    for each task: sink tokens (always kept), the evicted middle span, and the
-    recent window (kept). This is the boundary "position" -- it lives on the
-    context axis, not on the reference-sequence axis used by `plot_position_traces`.
+    Where the sink/eviction boundary falls inside the *original context* for each task: sink
+    tokens (always kept), the evicted middle span, and the recent window (kept). This is the
+    boundary "position" -- it lives on the context axis, not on the reference-sequence axis used
+    by `plot_position_traces`. `layouts` has one row per task, `task_id`, `sink`, `evicted`,
+    `recent` (`compression.cache_layout`, which knows which presses have such a layout).
 
     `labels` overrides `CACHE_COMPOSITION_LABELS` (fields `{ratio}`, `{n_sink}`).
     """
-    subset = records[records["ratio"] == ratio].drop_duplicates("task_id").sort_values("task_id").head(max_tasks)
+    subset = layouts.sort_values("task_id").head(max_tasks)
     if subset.empty:
         return
     stem = f"cache_composition_ratio_{ratio}"
     text = {
         key: _fill(value, ratio=ratio, n_sink=n_sink)
-        for key, value in _labels("plot_cache_composition", CACHE_COMPOSITION_LABELS, labels, stem).items()
+        for key, value in _labels("plot_cache_composition", CACHE_COMPOSITION_LABELS, labels, stem, style=style).items()
     }
 
     fig, ax = plt.subplots(figsize=FIGSIZE)
     for i, row in enumerate(subset.itertuples()):
-        prompt_length = row.cache_seq_length_full
-        n_kept = row.cache_seq_length_comp
-        n_pruned = prompt_length - n_kept
-        sink_end = min(n_sink, prompt_length)
-        evicted_end = sink_end + n_pruned
+        sink_end = row.sink
+        evicted_end = sink_end + row.evicted
+        prompt_length = evicted_end + row.recent
 
         ax.barh(i, sink_end, color="tab:green", label="sink (kept)" if i == 0 else None)
         ax.barh(i, evicted_end - sink_end, left=sink_end, color="lightgray", label="evicted" if i == 0 else None)
@@ -433,12 +415,12 @@ def plot_cache_composition(
     ax.set_title(text["title"])
     ax.legend(loc="upper right")
     fig.tight_layout()
-    _save(fig, output_dir, stem)
+    _save(fig, output_dir, stem, style=style)
     plt.close(fig)
 
 
 def plot_sampled_distortion(
-    comparison: pd.DataFrame, output_dir: Path, labels: Optional[dict[str, str]] = None
+    comparison: pd.DataFrame, output_dir: Path, labels: Optional[dict[str, str]] = None, *, style: FigureStyle
 ) -> None:
     """
     Sampled-regime analog of `plot_dataset_summary`, from the sampled `comparison` frame
@@ -459,7 +441,7 @@ def plot_sampled_distortion(
     defaults = {**DISTORTION_SUMMARY_LABELS, "spread_ylabel": "per-task sequence KL ({unit})"}
     text = {
         key: _fill(value, unit="bits/sequence")
-        for key, value in _labels("plot_sampled_distortion", defaults, labels, DISTORTION_COMBINED_STEM).items()
+        for key, value in _labels("plot_sampled_distortion", defaults, labels, DISTORTION_COMBINED_STEM, style=style).items()
     }
     ratios = sorted(comparison["ratio"].unique())
     IG = comparison.groupby("ratio")["IG_seq"].agg(["mean", "std"]).reindex(ratios)
@@ -471,12 +453,12 @@ def plot_sampled_distortion(
             (ratios, KL["mean"], KL["std"], text["KL_ylabel"], text["KL_title"], text["xlabel"]),
         ],
         output_dir, DISTORTION_COMBINED_STEM, DISTORTION_PANEL_STEMS,
-    )
+     style=style)
 
     _plot_KL_spread(
         [comparison.loc[comparison["ratio"] == r, "KL_seq"].dropna() for r in ratios], ratios, output_dir,
         KL_SPREAD_STEM, text, zero_line=True,
-    )
+     style=style)
 
 
 CONVERGENCE_SE_STEM = "convergence_se_vs_N"
@@ -536,12 +518,12 @@ def _convergence_colors(config_labels) -> dict[str, tuple[str, str]]:
 
 def _plot_convergence_panels(
     summary: pd.DataFrame, output_dir: Path, column: str, stem: str, ylabel: str, title: str, slope_guide: bool,
-    xlabel: str = "N", panel_title: str = "{metric} ({unit})",
+    xlabel: str = "N", panel_title: str = "{metric} ({unit})", *, style: FigureStyle,
 ) -> None:
     """One panel per metric of `column` against N on log-log axes: one hue per (config, estimator), the
     naive estimator solid and its Rao-Blackwellized counterpart dashed (see
     `CONVERGENCE_ESTIMATORS`). Non-positive values are dropped (the deviation is exactly 0 at
-    N = N_max)."""
+    N = trial_size)."""
     present = set(summary["metric"])
     metrics = [(metric, unit) for metric, unit in CONVERGENCE_METRICS if metric in present or f"{metric}_rb" in present]
     if not metrics:
@@ -581,13 +563,13 @@ def _plot_convergence_panels(
     fig.legend(legend.values(), legend.keys(), loc="lower center", ncol=3, fontsize="small", frameon=False)
     fig.suptitle(title)
     fig.tight_layout(rect=(0, 0.15, 1, 1))
-    _save(fig, output_dir, stem)
+    _save(fig, output_dir, stem, style=style)
     plt.close(fig)
 
 
 def _plot_convergence_estimate(
     traces: pd.DataFrame, output_dir: Path, stem: str, ylabel: str, title: str,
-    xlabel: str = "N", panel_title: str = "{metric} ({unit})",
+    xlabel: str = "N", panel_title: str = "{metric} ({unit})", *, style: FigureStyle,
 ) -> None:
     """One turn's raw estimate_N against N, one panel per metric: one hue per
     (config, estimator), naive solid, RB dashed (as in `_plot_convergence_panels`), with ±se_N as a band for naive and
@@ -637,28 +619,28 @@ def _plot_convergence_estimate(
     fig.legend(legend.values(), legend.keys(), loc="lower center", ncol=3, fontsize="small", frameon=False)
     fig.suptitle(title)
     fig.tight_layout(rect=(0, 0.15, 1, 1))
-    _save(fig, output_dir, stem)
+    _save(fig, output_dir, stem, style=style)
     plt.close(fig)
 
 
 def _plot_convergence_pair(
     traces: pd.DataFrame, output_dir: Path, se_column: str, deviation_column: str, stem_suffix: str,
-    text: dict[str, str],
+    text: dict[str, str], *, style: FigureStyle,
 ) -> None:
     """The SE and deviation figures of one frame, under `CONVERGENCE_*_STEM` + `stem_suffix`."""
     _plot_convergence_panels(
         traces, output_dir, se_column, f"{CONVERGENCE_SE_STEM}{stem_suffix}",
         text["se_ylabel"], text["se_title"], slope_guide=True,
         xlabel=text["xlabel"], panel_title=text["panel_title"],
-    )
+     style=style)
     _plot_convergence_panels(
         traces, output_dir, deviation_column, f"{CONVERGENCE_DEVIATION_STEM}{stem_suffix}",
         text["deviation_ylabel"], text["deviation_title"], slope_guide=False,
         xlabel=text["xlabel"], panel_title=text["panel_title"],
-    )
+     style=style)
 
 
-def plot_convergence(summary: pd.DataFrame, output_dir: Path, labels: Optional[dict[str, str]] = None) -> None:
+def plot_convergence(summary: pd.DataFrame, output_dir: Path, labels: Optional[dict[str, str]] = None, *, style: FigureStyle) -> None:
     """
     Convergence traces of the sample-mean estimators, from `write_convergence_outputs`'s
     summary (medians over tasks of each task's first-N trace). Two figures:
@@ -666,7 +648,7 @@ def plot_convergence(summary: pd.DataFrame, output_dir: Path, labels: Optional[d
     - `convergence_se_vs_N`: median standard error se_N = s_N / sqrt(N). A converging estimator
       runs parallel to the dotted slope -1/2 guide; the naive-vs-RB gap is the error-bar
       reduction at equal N.
-    - `convergence_deviation_vs_N`: median |estimate_N - estimate_N_max|, how far the N-draw
+    - `convergence_deviation_vs_N`: median |estimate_N - final_estimate|, how far the N-draw
       estimate still is from the all-draws one -- the "has it stabilised" view.
 
     The points are nested (each N reuses the smaller N's draws), so they are correlated and
@@ -677,12 +659,12 @@ def plot_convergence(summary: pd.DataFrame, output_dir: Path, labels: Optional[d
     """
     if summary.empty:
         return
-    text = _labels("plot_convergence", CONVERGENCE_LABELS, labels)
-    _plot_convergence_pair(summary, output_dir, "se_median", "abs_deviation_median", "", text)
+    text = _labels("plot_convergence", CONVERGENCE_LABELS, labels, style=style)
+    _plot_convergence_pair(summary, output_dir, "se_median", "abs_deviation_median", "", text, style=style)
 
 
 def plot_convergence_estimate_mean(
-    convergence: pd.DataFrame, output_dir: Path, labels: Optional[dict[str, str]] = None
+    convergence: pd.DataFrame, output_dir: Path, labels: Optional[dict[str, str]] = None, *, style: FigureStyle
 ) -> None:
     """
     `convergence_estimate_vs_N`: the per-turn estimate figure averaged over tasks -- at each
@@ -696,12 +678,12 @@ def plot_convergence_estimate_mean(
     """
     if convergence.empty:
         return
-    text = _labels("plot_convergence", CONVERGENCE_LABELS, labels)
+    text = _labels("plot_convergence", CONVERGENCE_LABELS, labels, style=style)
     mean, n_tasks = _mean_over_tasks(convergence, ("se",))
     _plot_convergence_estimate(
         mean, output_dir, CONVERGENCE_ESTIMATE_STEM, text["estimate_ylabel"],
         _fill(text["estimate_title"], n_tasks=n_tasks), xlabel=text["xlabel"], panel_title=text["panel_title"],
-    )
+     style=style)
 
 
 def _mean_over_tasks(convergence: pd.DataFrame, se_columns: tuple[str, ...]) -> tuple[pd.DataFrame, int]:
@@ -717,7 +699,7 @@ def _mean_over_tasks(convergence: pd.DataFrame, se_columns: tuple[str, ...]) -> 
         convergence[complete]
         .assign(**{f"{c}_sq": (lambda df, c=c: df[c] ** 2) for c in se_columns})
         .groupby(keys, sort=False)
-        .agg(N_max=("N_max", "first"), estimate=("estimate", "mean"), final_estimate=("final_estimate", "mean"),
+        .agg(trial_size=("trial_size", "first"), estimate=("estimate", "mean"), final_estimate=("final_estimate", "mean"),
              **{f"{c}_sq": (f"{c}_sq", "sum") for c in se_columns})
         .reset_index()
     )
@@ -739,20 +721,20 @@ CONVERGENCE_PER_TASK_DIR = "convergence_per_task"
 
 
 def plot_convergence_per_task(
-    convergence: pd.DataFrame, output_dir: Path, labels: Optional[dict[str, str]] = None
+    convergence: pd.DataFrame, output_dir: Path, labels: Optional[dict[str, str]] = None, *, style: FigureStyle
 ) -> None:
     """
     The two `plot_convergence` figures for each task (task_id) on its own, from the raw per-task
     traces rather than medians across tasks: `convergence_per_task/<stem>_task<id>.png`. Shows
     the single-task trace the median summary smooths over -- one task's se_N and its
-    |estimate_N - estimate_N_max| for every config -- plus a third, `convergence_estimate_vs_N`:
-    the task's own H_seq / KL_seq estimate at each N with its ±SE band, against the N_max one.
+    |estimate_N - final_estimate| for every config -- plus a third, `convergence_estimate_vs_N`:
+    the task's own H_seq / KL_seq estimate at each N with its ±SE band, against the whole-trial one.
 
     `labels` overrides `CONVERGENCE_PER_TASK_LABELS` (field `{task}`, the task_id).
     """
     if convergence.empty:
         return
-    text = _labels("plot_convergence_per_task", CONVERGENCE_PER_TASK_LABELS, labels)
+    text = _labels("plot_convergence_per_task", CONVERGENCE_PER_TASK_LABELS, labels, style=style)
     task_dir = output_dir / CONVERGENCE_PER_TASK_DIR
     task_dir.mkdir(parents=True, exist_ok=True)
     traces = convergence.assign(abs_deviation=(convergence["estimate"] - convergence["final_estimate"]).abs())
@@ -760,11 +742,11 @@ def plot_convergence_per_task(
         tag = _task_tag(task_id)
         task_traces = traces[traces["task_id"] == task_id]
         task_text = {key: _fill(value, task=task_id) for key, value in text.items()}
-        _plot_convergence_pair(task_traces, task_dir, "se", "abs_deviation", f"_task{tag}", task_text)
+        _plot_convergence_pair(task_traces, task_dir, "se", "abs_deviation", f"_task{tag}", task_text, style=style)
         _plot_convergence_estimate(
             task_traces, task_dir, f"{CONVERGENCE_ESTIMATE_STEM}_task{tag}", task_text["estimate_ylabel"],
             task_text["estimate_title"], xlabel=task_text["xlabel"], panel_title=task_text["panel_title"],
-        )
+         style=style)
 
 
 CONVERGENCE_SE_COMPARE_DIR = "convergence_se_compare"
@@ -777,12 +759,13 @@ CONVERGENCE_SE_COMPARE_LABELS = {
     "panel_title": "{metric} ({unit})",
     "analytic": "analytic SE",
     "bootstrap": "bootstrap SE",
+    "mc": "MC-trials SE",
     "se_ylabel": "median SE of estimate",
-    "se_title": "Analytic vs bootstrap SE: {config}, {estimator} (median over tasks)",
+    "se_title": "Analytic vs {source} SE: {config}, {estimator} (median over tasks)",
     "estimate_ylabel": "mean estimate ± SE",
     "estimate_title": "Estimate vs N: {config}, {estimator} (mean over {n_tasks} tasks)",
     "task_se_ylabel": "SE of estimate",
-    "task_se_title": "Analytic vs bootstrap SE: {config}, {estimator} (task {task})",
+    "task_se_title": "Analytic vs {source} SE: {config}, {estimator} (task {task})",
     "task_estimate_ylabel": "estimate ± SE",
     "task_estimate_title": "Estimate vs N: {config}, {estimator} (task {task})",
 }
@@ -791,6 +774,7 @@ CONVERGENCE_SE_COMPARE_LABELS = {
 CONVERGENCE_SE_STYLES = {
     "analytic": ("black", "-", "o", None),
     "bootstrap": ("tab:red", "--", "s", "///"),
+    "mc": ("tab:blue", "-.", "^", "\\\\"),
 }
 
 
@@ -799,7 +783,7 @@ def _file_tag(label: str) -> str:
     return re.sub(r"[^\w.-]+", "_", str(label))
 
 
-def _finish_metric_figure(fig, axes, n_used: int, title: str, output_dir: Path, stem: str) -> None:
+def _finish_metric_figure(fig, axes, n_used: int, title: str, output_dir: Path, stem: str, *, style: FigureStyle) -> None:
     """Hide the unused panels, put one legend below them all, title and save."""
     for ax in list(axes.flat)[n_used:]:
         ax.set_visible(False)
@@ -810,13 +794,13 @@ def _finish_metric_figure(fig, axes, n_used: int, title: str, output_dir: Path, 
     fig.legend(legend.values(), legend.keys(), loc="lower center", ncol=3, fontsize="small", frameon=False)
     fig.suptitle(title)
     fig.tight_layout(rect=(0, 0.15, 1, 1))
-    _save(fig, output_dir, stem)
+    _save(fig, output_dir, stem, style=style)
     plt.close(fig)
 
 
 def _plot_se_comparison(
     frame: pd.DataFrame, output_dir: Path, stem: str, metric_suffix: str, se_columns: dict[str, str],
-    text: dict[str, str], ylabel: str, title: str,
+    text: dict[str, str], ylabel: str, title: str, *, style: FigureStyle,
 ) -> None:
     """One config and estimator (`metric_suffix`): per metric, the analytic and the bootstrap SE
     against N on log-log axes, with the 1/sqrt(N) guide through the first analytic point."""
@@ -844,12 +828,12 @@ def _plot_se_comparison(
         ax.set_xlabel(text["xlabel"])
         ax.set_ylabel(ylabel)
         ax.set_title(_fill(text["panel_title"], metric=metric, unit=unit))
-    _finish_metric_figure(fig, axes, len(metrics), title, output_dir, stem)
+    _finish_metric_figure(fig, axes, len(metrics), title, output_dir, stem, style=style)
 
 
 def _plot_estimate_se_comparison(
     frame: pd.DataFrame, output_dir: Path, stem: str, metric_suffix: str, se_columns: dict[str, str],
-    text: dict[str, str], ylabel: str, title: str,
+    text: dict[str, str], ylabel: str, title: str, *, style: FigureStyle,
 ) -> None:
     """One config and estimator (`metric_suffix`): per metric, estimate_N against N with a ±SE
     band for each of the analytic and the bootstrap SE (edges drawn, bootstrap hatched), and the
@@ -876,14 +860,16 @@ def _plot_estimate_se_comparison(
         ax.set_xlabel(text["xlabel"])
         ax.set_ylabel(ylabel)
         ax.set_title(_fill(text["panel_title"], metric=metric, unit=unit))
-    _finish_metric_figure(fig, axes, len(metrics), title, output_dir, stem)
+    _finish_metric_figure(fig, axes, len(metrics), title, output_dir, stem, style=style)
 
 
 def plot_convergence_se_comparison(
-    summary: pd.DataFrame, convergence: pd.DataFrame, output_dir: Path, labels: Optional[dict[str, str]] = None
+    summary: pd.DataFrame, convergence: pd.DataFrame, output_dir: Path, labels: Optional[dict[str, str]] = None,
+    source: str = "bootstrap", column: str = "se_boot", *, style: FigureStyle,
 ) -> None:
     """
-    Analytic vs bootstrap SE, for traces that carry both (disjoint MC, `is_mc_nested=False`). One
+    Analytic SE vs another SE of the same estimate -- `source` "bootstrap" (`se_boot`) or "mc"
+    (`se_mc`, the spread across repeated trials) -- for disjoint traces that carry it. One
     figure per (config, naive / RB estimator), each overlaying the two SEs, under
     `convergence_se_compare/`:
 
@@ -897,14 +883,14 @@ def plot_convergence_se_comparison(
 
     `labels` overrides `CONVERGENCE_SE_COMPARE_LABELS`.
     """
-    if convergence.empty or "se_boot" not in convergence.columns or convergence["se_boot"].isna().all():
+    if convergence.empty or column not in convergence.columns or convergence[column].isna().all():
         return
-    text = _labels("plot_convergence_se_comparison", CONVERGENCE_SE_COMPARE_LABELS, labels)
+    text = _labels("plot_convergence_se_comparison", CONVERGENCE_SE_COMPARE_LABELS, labels, style=style)
     compare_dir = output_dir / CONVERGENCE_SE_COMPARE_DIR
     task_dir = compare_dir / CONVERGENCE_PER_TASK_DIR
     task_dir.mkdir(parents=True, exist_ok=True)
-    median_columns = {"analytic": "se_median", "bootstrap": "se_boot_median"}
-    trace_columns = {"analytic": "se", "bootstrap": "se_boot"}
+    median_columns = {"analytic": "se_median", source: f"{column}_median"}
+    trace_columns = {"analytic": "se", source: column}
     mean, n_tasks = _mean_over_tasks(convergence, tuple(trace_columns.values()))
     task_ids = _sorted_task_ids(convergence)
     for config_label in dict.fromkeys(convergence["config_label"]):
@@ -913,26 +899,27 @@ def plot_convergence_se_comparison(
         config_traces = convergence[convergence["config_label"] == config_label]
         for metric_suffix, _, _ in CONVERGENCE_ESTIMATORS:
             tag = f"_{_file_tag(config_label)}{metric_suffix}"
-            fields = {"config": config_label, "estimator": "RB" if metric_suffix else "naive", "n_tasks": n_tasks}
+            fields = {"config": config_label, "estimator": "RB" if metric_suffix else "naive", "n_tasks": n_tasks,
+                      "source": {"mc": "MC-trials"}.get(source, source)}
             _plot_se_comparison(
                 config_summary, compare_dir, f"{CONVERGENCE_SE_STEM}{tag}", metric_suffix, median_columns, text,
                 text["se_ylabel"], _fill(text["se_title"], **fields),
-            )
+             style=style)
             _plot_estimate_se_comparison(
                 config_mean, compare_dir, f"{CONVERGENCE_ESTIMATE_STEM}{tag}", metric_suffix, trace_columns, text,
                 text["estimate_ylabel"], _fill(text["estimate_title"], **fields),
-            )
+             style=style)
             for task_id in task_ids:
                 task_traces = config_traces[config_traces["task_id"] == task_id]
                 task_tag = f"{tag}_task{_task_tag(task_id)}"
                 _plot_se_comparison(
                     task_traces, task_dir, f"{CONVERGENCE_SE_STEM}{task_tag}", metric_suffix, trace_columns, text,
                     text["task_se_ylabel"], _fill(text["task_se_title"], task=task_id, **fields),
-                )
+                 style=style)
                 _plot_estimate_se_comparison(
                     task_traces, task_dir, f"{CONVERGENCE_ESTIMATE_STEM}{task_tag}", metric_suffix, trace_columns,
                     text, text["task_estimate_ylabel"], _fill(text["task_estimate_title"], task=task_id, **fields),
-                )
+                 style=style)
 
 
 # Fields: `{n_tasks}` in `suptitle`; `{title}` and `{n_tasks}` in `standalone_title`, the title of
@@ -960,7 +947,7 @@ def plot_distortion_traces(
     context_column: Optional[str] = "context_length",
     *,
     panel_stems: tuple[str, str] = ("information_gain_traces_per_task", "KL_traces_per_task"),
-    labels: Optional[dict[str, str]] = None,
+    labels: Optional[dict[str, str]] = None, style: FigureStyle,
 ) -> None:
     """
     Information gain and distribution shift against compression ratio, one line per task.
@@ -992,7 +979,7 @@ def plot_distortion_traces(
     text = _labels(
         "plot_distortion_traces",
         {**DISTORTION_TRACES_LABELS, "IG_ylabel": delta_ylabel, "KL_ylabel": KL_ylabel}, labels, stem,
-    )
+     style=style)
     _render_trace_figure(
         per_task, output_dir, stem,
         panels=[TracePanel(delta_column, text["IG_ylabel"], text["IG_title"], panel_stems[0],
@@ -1003,7 +990,7 @@ def plot_distortion_traces(
         zero_line=True,
         context_column=context_column,
         colorbar_label=text["colorbar"],
-    )
+     style=style)
 
 
 def _draw_step_panel(
@@ -1051,7 +1038,7 @@ def plot_step_traces(
     panel_stems: tuple[str, str] = ("information_gain_vs_step", "KL_vs_step"),
     delta_se_column: Optional[str] = None,
     KL_se_column: Optional[str] = None,
-    labels: Optional[dict[str, str]] = None,
+    labels: Optional[dict[str, str]] = None, style: FigureStyle,
 ) -> None:
     """
     Information gain and distribution shift against trajectory step (`task_id`), one line per
@@ -1085,14 +1072,14 @@ def plot_step_traces(
     n_steps = steps["step"].nunique()
     text = _labels(
         "plot_step_traces", {**STEP_TRACES_LABELS, "IG_ylabel": delta_ylabel, "KL_ylabel": KL_ylabel}, labels, stem,
-    )
+     style=style)
     text = {key: _fill(value, n_steps=n_steps) for key, value in text.items()}
 
     fig, axes = plt.subplots(1, 2, figsize=FIGSIZE, constrained_layout=True)
     _draw_step_panel(axes[0], steps, delta_column, text["IG_ylabel"], text["IG_title"], delta_se_column, text["xlabel"])
     _draw_step_panel(axes[1], steps, KL_column, text["KL_ylabel"], text["KL_title"], KL_se_column, text["xlabel"])
     fig.suptitle(text["suptitle"])
-    _save(fig, output_dir, stem)
+    _save(fig, output_dir, stem, style=style)
     plt.close(fig)
 
     for column, ylabel, title, panel_stem, se_column in (
@@ -1103,7 +1090,7 @@ def plot_step_traces(
         _draw_step_panel(
             ax, steps, column, ylabel, _fill(text["standalone_title"], title=title), se_column, text["xlabel"]
         )
-        _save(fig, output_dir, panel_stem)
+        _save(fig, output_dir, panel_stem, style=style)
         plt.close(fig)
 
 
@@ -1194,7 +1181,7 @@ def _render_trace_figure(
     suptitle: str,
     zero_line: bool,
     context_column: Optional[str] = None,
-    colorbar_label: str = "context length (prompt tokens)",
+    colorbar_label: str = "context length (prompt tokens)", *, style: FigureStyle,
 ) -> None:
     """
     Shared body of the per-task trace figures: one line per task across compression ratios,
@@ -1232,7 +1219,7 @@ def _render_trace_figure(
         _render_trace_variant(
             per_task[per_task["task_id"].isin(subset_ids)],
             output_dir, combined_stem, suffix, panels, suptitle, zero_line, context_column, colorbar_label,
-        )
+         style=style)
 
 
 def _draw_trace_panel(ax, per_task, panel: TracePanel, *, zero_line, lengths, widths, norm) -> None:
@@ -1277,7 +1264,7 @@ def _render_trace_variant(
     suptitle: str,
     zero_line: bool,
     context_column: Optional[str],
-    colorbar_label: str,
+    colorbar_label: str, *, style: FigureStyle,
 ) -> None:
     """Draw the combined figure and one standalone figure per panel, for the tasks in `per_task`."""
     lengths = widths = norm = None
@@ -1315,7 +1302,7 @@ def _render_trace_variant(
     if norm is not None and keyed_axes:
         _add_context_colorbar(fig, keyed_axes, norm, colorbar_label)
     fig.suptitle(_fill(suptitle, n_tasks=n_tasks))
-    _save(fig, output_dir, f"{combined_stem}{suffix}")
+    _save(fig, output_dir, f"{combined_stem}{suffix}", style=style)
     plt.close(fig)
 
     for panel in panels:
@@ -1326,7 +1313,7 @@ def _render_trace_variant(
         if norm is not None and panel.context_keyed:
             _add_context_colorbar(fig, [ax], norm, colorbar_label)
         ax.set_title(_fill(panel.standalone_title, title=panel.title, n_tasks=n_tasks))
-        _save(fig, output_dir, f"{panel.stem}{suffix}")
+        _save(fig, output_dir, f"{panel.stem}{suffix}", style=style)
         plt.close(fig)
 
 
@@ -1464,7 +1451,7 @@ def plot_quality_traces(
     output_dir: Path,
     primary_metric: str,
     stem: str = "quality_traces_per_task",
-    labels: Optional[dict[str, str]] = None,
+    labels: Optional[dict[str, str]] = None, *, style: FigureStyle,
 ) -> None:
     """
     Answer quality and entropy against compression ratio, one line per task (sampled only).
@@ -1493,29 +1480,16 @@ def plot_quality_traces(
         return
 
     frame = per_config.copy()
-    frame.loc[frame["kv_caching"] == "full", "ratio"] = 0.0
-    frame = frame[frame["ratio"].notna()]
 
-    # Context length is a per-task constant, but `cache_seq_length` is per *config* (the full
-    # config's value is the prompt length; the compressed ones are the pruned sizes). Take the
-    # full-attention row so the color encodes the prompt, not the surviving cache.
-    if "context_length" not in frame and "cache_seq_length" in per_config:
-        # groupby().first() rather than set_index(): a results dir that was resumed (or written
-        # by two concurrent jobs) can hold the same task twice, and a duplicated index would
-        # make the map raise instead of plotting.
-        full_lengths = (
-            per_config[per_config["kv_caching"] == "full"].groupby("task_id")["cache_seq_length"].first()
-        )
-        frame["context_length"] = frame["task_id"].map(full_lengths)
 
     # Shared by both branches: identical data and identical stem, so the entropy figure of a
     # binary run and of a continuous one are the same artefact under the same name.
     text = {
         key: _fill(value, metric=primary_metric)
-        for key, value in _labels("plot_quality_traces", QUALITY_TRACES_LABELS, labels, stem).items()
+        for key, value in _labels("plot_quality_traces", QUALITY_TRACES_LABELS, labels, stem, style=style).items()
     }
-    style = dict(xlabel=text["xlabel"], standalone_title=text["standalone_title"])
-    entropy_panel = TracePanel("H_seq", text["entropy_ylabel"], text["entropy_title"], "entropy_traces_per_task", **style)
+    panel_text = dict(xlabel=text["xlabel"], standalone_title=text["standalone_title"])
+    entropy_panel = TracePanel("H_seq", text["entropy_ylabel"], text["entropy_title"], "entropy_traces_per_task", **panel_text)
 
     if _is_binary_score(frame["primary_score"]):
         _render_trace_figure(
@@ -1524,25 +1498,25 @@ def plot_quality_traces(
             # right of the last of them, so the trace panel has to be the rightmost one.
             panels=[TracePanel("primary_score", text["binary_ylabel"], text["binary_title"],
                                QUALITY_BINARY_PANEL_STEM,
-                               draw=_draw_quality_bar_panel, context_keyed=False, **style),
+                               draw=_draw_quality_bar_panel, context_keyed=False, **panel_text),
                     entropy_panel],
             suptitle=text["binary_suptitle"],
             zero_line=False,
             context_column="context_length",
             colorbar_label=text["colorbar"],
-        )
+         style=style)
         return
 
     _render_trace_figure(
         frame, output_dir, stem,
         panels=[TracePanel("primary_score", text["quality_ylabel"], text["quality_title"],
-                           "answer_quality_traces_per_task", **style),
+                           "answer_quality_traces_per_task", **panel_text),
                 entropy_panel],
         suptitle=text["suptitle"],
         zero_line=False,
         context_column="context_length",
         colorbar_label=text["colorbar"],
-    )
+     style=style)
 
 
 # Fields: `{metric}`; the suptitle also takes `{config}`, `{mean_score}` (that config's mean
@@ -1556,7 +1530,7 @@ ENTROPY_VS_ERROR_LABELS = {
 
 
 def plot_entropy_vs_error(
-    records: pd.DataFrame, output_dir: Path, primary_metric: str, labels: Optional[dict[str, str]] = None
+    records: pd.DataFrame, output_dir: Path, primary_metric: str, labels: Optional[dict[str, str]] = None, *, style: FigureStyle
 ) -> None:
     """
     Sequence entropy vs error, one *figure* per compression ratio, one point per task.
@@ -1580,10 +1554,8 @@ def plot_entropy_vs_error(
 
     `labels` overrides `ENTROPY_VS_ERROR_LABELS`.
     """
-    text = _labels("plot_entropy_vs_error", ENTROPY_VS_ERROR_LABELS, labels)
+    text = _labels("plot_entropy_vs_error", ENTROPY_VS_ERROR_LABELS, labels, style=style)
     frame = records.copy()
-    frame.loc[frame["kv_caching"] == "full", "ratio"] = 0.0
-    frame = frame[frame["ratio"].notna()]
     if frame.empty:
         return
 
@@ -1615,7 +1587,7 @@ def plot_entropy_vs_error(
         fig.suptitle(_fill(text["suptitle"], **fields))
         # No bbox_inches="tight" here: it would crop the canvas to the drawn content and hand back
         # a figure of some other size, which is exactly what FIGSIZE is pinning down.
-        _save(fig, output_dir, f"entropy_vs_error_ratio_{float(ratio)}")
+        _save(fig, output_dir, f"entropy_vs_error_ratio_{float(ratio)}", style=style)
         plt.close(fig)
 
 
@@ -1629,13 +1601,13 @@ RELIABILITY_LABELS = {
 
 def plot_reliability(
     bin_tables: dict[str, pd.DataFrame], eces: dict[str, float], output_dir: Path, primary_metric: str,
-    labels: Optional[dict[str, str]] = None,
+    labels: Optional[dict[str, str]] = None, *, style: FigureStyle,
 ) -> None:
-    """Reliability diagram: one curve per kv_caching config, with its ECE in the legend.
+    """Reliability diagram: one curve per config, with its ECE in the legend.
     `labels` overrides `RELIABILITY_LABELS`."""
     text = {
         key: _fill(value, metric=primary_metric)
-        for key, value in _labels("plot_reliability", RELIABILITY_LABELS, labels).items()
+        for key, value in _labels("plot_reliability", RELIABILITY_LABELS, labels, style=style).items()
     }
     fig, ax = plt.subplots(figsize=FIGSIZE)
     ax.plot([0, 1], [0, 1], "k--", linewidth=1, label="perfect calibration")
@@ -1653,7 +1625,7 @@ def plot_reliability(
     ax.set_title(text["title"])
     ax.legend()
     fig.tight_layout()
-    _save(fig, output_dir, "calibration")
+    _save(fig, output_dir, "calibration", style=style)
     plt.close(fig)
 
 
@@ -1670,7 +1642,7 @@ ACCURACY_VS_RATIO_LABELS = {
 
 def plot_accuracy_vs_ratio(
     summary: pd.DataFrame, output_dir: Path, metric_columns: list[str], primary_metric: str,
-    labels: Optional[dict[str, str]] = None,
+    labels: Optional[dict[str, str]] = None, *, style: FigureStyle,
 ) -> None:
     """
     Benchmark accuracy metrics and entropy against compression ratio, with the
@@ -1685,10 +1657,10 @@ def plot_accuracy_vs_ratio(
     """
     text = {
         key: _fill(value, metric=primary_metric)
-        for key, value in _labels("plot_accuracy_vs_ratio", ACCURACY_VS_RATIO_LABELS, labels).items()
+        for key, value in _labels("plot_accuracy_vs_ratio", ACCURACY_VS_RATIO_LABELS, labels, style=style).items()
     }
-    stream = summary[summary["kv_caching"] == "compressed"].sort_values("ratio")
-    full = summary[summary["kv_caching"] == "full"]
+    stream = summary[summary["config_label"] != "full"].sort_values("ratio")
+    full = summary[summary["config_label"] == "full"]
     if stream.empty:
         return
 
@@ -1722,5 +1694,5 @@ def plot_accuracy_vs_ratio(
     axes[1].set_title(text["entropy_title"])
     axes[1].legend()
 
-    _save(fig, output_dir, "accuracy_vs_compression_ratio")
+    _save(fig, output_dir, "accuracy_vs_compression_ratio", style=style)
     plt.close(fig)

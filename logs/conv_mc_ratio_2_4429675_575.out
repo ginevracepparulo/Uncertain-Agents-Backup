@@ -1,0 +1,98 @@
+task 1375 (array index 575): model=unsloth/Llama-3.1-8B-Instruct press=snapkv dataset=multi_news example=11 ratio=0.75 mc_shard=3/4 trial=8/10
+2.13.0+cu130 NVIDIA GH200 120GB
+/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fuzzywuzzy/fuzz.py:11: UserWarning: Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning
+  warnings.warn('Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning')
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+2026-10-26 08:40:10,126 - INFO - is_mc_nested=False: drawing N_pool = sum([2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]) = 2046 samples instead of --n_mc_samples 1024
+2026-10-26 08:40:10,135 - INFO - Writing results to results/entropy_analysis/llama31_8b/longbench/multi_news/snapkv/sampled_prefill/convergence_mc_ratio/task_11_r0.75_mc3_t8
+2026-10-26 08:40:10,281 - INFO - HTTP Request: HEAD https://huggingface.co/datasets/Xnhyacinth/LongBench/resolve/main/README.md "HTTP/1.1 307 Temporary Redirect"
+2026-10-26 08:40:10,289 - INFO - HTTP Request: HEAD https://huggingface.co/api/resolve-cache/datasets/Xnhyacinth/LongBench/944462f8d7475c8c153be22f890a299fe30254ee/README.md "HTTP/1.1 200 OK"
+2026-10-26 08:40:10,423 - INFO - HTTP Request: HEAD https://huggingface.co/datasets/Xnhyacinth/LongBench/resolve/944462f8d7475c8c153be22f890a299fe30254ee/LongBench.py "HTTP/1.1 404 Not Found"
+2026-10-26 08:40:10,766 - INFO - HTTP Request: HEAD https://s3.amazonaws.com/datasets.huggingface.co/datasets/datasets/Xnhyacinth/LongBench/Xnhyacinth/LongBench.py "HTTP/1.1 404 Not Found"
+2026-10-26 08:40:10,954 - INFO - HTTP Request: GET https://huggingface.co/api/datasets/Xnhyacinth/LongBench/revision/944462f8d7475c8c153be22f890a299fe30254ee "HTTP/1.1 429 Too Many Requests"
+Traceback (most recent call last):
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/run_experiment.py", line 427, in <module>
+    Fire(main)
+    ~~~~^^^^^^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fire/core.py", line 135, in Fire
+    component_trace = _Fire(component, args, parsed_flag_args, context, name)
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fire/core.py", line 468, in _Fire
+    component, remaining_args = _CallAndUpdateTrace(
+                                ~~~~~~~~~~~~~~~~~~~^
+        component,
+        ^^^^^^^^^^
+    ...<2 lines>...
+        treatment='class' if is_class else 'routine',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        target=component.__name__)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fire/core.py", line 684, in _CallAndUpdateTrace
+    component = fn(*varargs, **kwargs)
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/run_experiment.py", line 356, in main
+    run(RunSpec.from_flags(**locals()))
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/run_experiment.py", line 367, in run
+    tasks = spec.tasks.load()
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/run_spec.py", line 74, in load
+    tasks = load_tasks(
+        self.dataset, self.data_dir, self.dataset_split, self.dataset_path, self.n_samples, self.trajectory_path
+    )
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/dataset/benchmark_tasks.py", line 111, in load_tasks
+    ds = load_dataset(DATASET_REGISTRY[dataset], data_dir=data_dir, split=dataset_split, streaming=True)
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/datasets/load.py", line 1698, in load_dataset
+    builder_instance = load_dataset_builder(
+        path=path,
+    ...<10 lines>...
+        **config_kwargs,
+    )
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/datasets/load.py", line 1325, in load_dataset_builder
+    dataset_module = dataset_module_factory(
+        path,
+    ...<5 lines>...
+        cache_dir=cache_dir,
+    )
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/datasets/load.py", line 1217, in dataset_module_factory
+    raise e1 from None
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/datasets/load.py", line 1192, in dataset_module_factory
+    ).get_module()
+      ~~~~~~~~~~^^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/datasets/load.py", line 608, in get_module
+    standalone_yaml_path = cached_path(
+        hf_dataset_url(self.name, config.REPOYAML_FILENAME, revision=self.commit_hash),
+        download_config=download_config,
+    )
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/datasets/utils/file_utils.py", line 180, in cached_path
+    ).resolve_path(url_or_filename)
+      ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/huggingface_hub/hf_file_system.py", line 339, in resolve_path
+    repo_and_revision_exist, err = self._repo_and_revision_exist(parsed.type, parsed.id, revision)
+                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/huggingface_hub/hf_file_system.py", line 252, in _repo_and_revision_exist
+    self._api.repo_info(
+    ~~~~~~~~~~~~~~~~~~~^
+        repo_id, revision=revision, repo_type=repo_type, timeout=constants.HF_HUB_ETAG_TIMEOUT
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/huggingface_hub/utils/_validators.py", line 88, in _inner_fn
+    return fn(*args, **kwargs)
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/huggingface_hub/hf_api.py", line 3630, in repo_info
+    return method(
+        repo_id,
+    ...<4 lines>...
+        files_metadata=files_metadata,
+    )
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/huggingface_hub/utils/_validators.py", line 88, in _inner_fn
+    return fn(*args, **kwargs)
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/huggingface_hub/hf_api.py", line 3380, in dataset_info
+    hf_raise_for_status(r)
+    ~~~~~~~~~~~~~~~~~~~^^^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/huggingface_hub/utils/_http.py", line 915, in hf_raise_for_status
+    raise _format(HfHubHTTPError, message, response) from e
+huggingface_hub.errors.HfHubHTTPError: (Request ID: Root=1-6adf03da-1c1acb856d90e06f78af8470;86d4deab-9fec-4878-8c39-0d4370e93826)
+
+429 Too Many Requests: you have reached your 'api' rate limit.
+Retry after 62 seconds (0/1000 requests remaining in current 300s window).
+Url: https://huggingface.co/api/datasets/Xnhyacinth/LongBench/revision/944462f8d7475c8c153be22f890a299fe30254ee.
+We had to rate limit you, you hit the quota of 1000 api requests per 5 minutes period. Upgrade to a PRO user or Team/Enterprise organization account (https://hf.co/pricing) to get higher limits. See https://huggingface.co/docs/hub/rate-limits

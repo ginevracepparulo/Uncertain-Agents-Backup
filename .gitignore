@@ -2,3 +2,4 @@
 .claude
 SWE-bench
 results/
+__pycache__/

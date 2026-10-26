@@ -1,0 +1,88 @@
+task 160 (array index 160): model=unsloth/Llama-3.1-8B-Instruct press=snapkv dataset=multi_news example=0 ratio=0.5 mc_shard=0/4 trial=1/10
+2.13.0+cu130 NVIDIA GH200 120GB
+/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fuzzywuzzy/fuzz.py:11: UserWarning: Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning
+  warnings.warn('Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning')
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+2026-10-26 08:28:22,009 - INFO - is_mc_nested=False: drawing N_pool = sum([2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]) = 2046 samples instead of --n_mc_samples 1024
+2026-10-26 08:28:22,126 - INFO - Writing results to results/entropy_analysis/llama31_8b/longbench/multi_news/snapkv/sampled_prefill/convergence_mc_ratio/task_0_r0.5_mc0_t1
+2026-10-26 08:28:22,307 - INFO - HTTP Request: HEAD https://huggingface.co/datasets/Xnhyacinth/LongBench/resolve/main/README.md "HTTP/1.1 307 Temporary Redirect"
+2026-10-26 08:28:22,316 - INFO - HTTP Request: HEAD https://huggingface.co/api/resolve-cache/datasets/Xnhyacinth/LongBench/944462f8d7475c8c153be22f890a299fe30254ee/README.md "HTTP/1.1 200 OK"
+2026-10-26 08:28:22,459 - INFO - HTTP Request: HEAD https://huggingface.co/datasets/Xnhyacinth/LongBench/resolve/944462f8d7475c8c153be22f890a299fe30254ee/LongBench.py "HTTP/1.1 404 Not Found"
+2026-10-26 08:28:22,809 - INFO - HTTP Request: HEAD https://s3.amazonaws.com/datasets.huggingface.co/datasets/datasets/Xnhyacinth/LongBench/Xnhyacinth/LongBench.py "HTTP/1.1 404 Not Found"
+2026-10-26 08:28:22,989 - INFO - HTTP Request: GET https://huggingface.co/api/datasets/Xnhyacinth/LongBench/revision/944462f8d7475c8c153be22f890a299fe30254ee "HTTP/1.1 200 OK"
+2026-10-26 08:28:23,124 - INFO - HTTP Request: HEAD https://huggingface.co/datasets/Xnhyacinth/LongBench/resolve/944462f8d7475c8c153be22f890a299fe30254ee/.huggingface.yaml "HTTP/1.1 404 Not Found"
+2026-10-26 08:28:23,333 - INFO - HTTP Request: GET https://huggingface.co/api/datasets/Xnhyacinth/LongBench/tree/944462f8d7475c8c153be22f890a299fe30254ee/multi_news%2Fdata?recursive=true&expand=false "HTTP/1.1 404 Not Found"
+2026-10-26 08:28:23,469 - INFO - HTTP Request: GET https://huggingface.co/api/datasets/Xnhyacinth/LongBench/tree/944462f8d7475c8c153be22f890a299fe30254ee/multi_news?recursive=false&expand=false "HTTP/1.1 200 OK"
+2026-10-26 08:28:23,600 - INFO - HTTP Request: GET https://huggingface.co/api/datasets/Xnhyacinth/LongBench/tree/944462f8d7475c8c153be22f890a299fe30254ee?recursive=false&expand=false "HTTP/1.1 200 OK"
+2026-10-26 08:28:23,749 - INFO - HTTP Request: HEAD https://huggingface.co/datasets/Xnhyacinth/LongBench/resolve/944462f8d7475c8c153be22f890a299fe30254ee/dataset_infos.json "HTTP/1.1 404 Not Found"
+2026-10-26 08:28:23,952 - INFO - HTTP Request: GET https://huggingface.co/datasets/Xnhyacinth/LongBench/resolve/944462f8d7475c8c153be22f890a299fe30254ee/multi_news/test-00000-of-00001.parquet "HTTP/1.1 302 Found"
+2026-10-26 08:28:24,316 - INFO - HTTP Request: GET https://us.aws.cdn.hf.co/xet-bridge-us/67c1a2f8ac258d972abcce84/580c02c7f89ecb20c403c74cb29091bac7cb01f34698a26e3103057d24a93b79?user_id=6a5dd94c2390f9429537838e&X-Xet-Cas-Uid=6a5dd94c2390f9429537838e&xip=7y5P-dyiuFI&response-content-disposition=inline%3B+filename*%3DUTF-8%27%27test-00000-of-00001.parquet%3B+filename%3D%22test-00000-of-00001.parquet%22%3B&Expires=1793003303&Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly91cy5hd3MuY2RuLmhmLmNvL3hldC1icmlkZ2UtdXMvNjdjMWEyZjhhYzI1OGQ5NzJhYmNjZTg0LzU4MGMwMmM3Zjg5ZWNiMjBjNDAzYzc0Y2IyOTA5MWJhYzdjYjAxZjM0Njk4YTI2ZTMxMDMwNTdkMjRhOTNiNzlcXD91c2VyX2lkPTZhNWRkOTRjMjM5MGY5NDI5NTM3ODM4ZSZYLVhldC1DYXMtVWlkPTZhNWRkOTRjMjM5MGY5NDI5NTM3ODM4ZSZ4aXA9N3k1UC1keWl1RkkmcmVzcG9uc2UtY29udGVudC1kaXNwb3NpdGlvbj1pbmxpbmUlM0IrZmlsZW5hbWUlMkElM0RVVEYtOCUyNyUyN3Rlc3QtMDAwMDAtb2YtMDAwMDEucGFycXVldCUzQitmaWxlbmFtZSUzRCUyMnRlc3QtMDAwMDAtb2YtMDAwMDEucGFycXVldCUyMiUzQiIsIkNvbmRpdGlvbiI6eyJEYXRlTGVzc1RoYW4iOnsiRXBvY2hUaW1lIjoxNzkzMDAzMzAzfX19XX0_&Signature=MEUCIQDtljyHAojMMPCputV-AvoBhONpz5mTiPi7ad8CqEJ74wIgFAKwfdXM8LEvAogfEWWlsw32vms8Dts0B%7Eed-n14Ov8_&Key-Pair-Id=01KXEF4KZ1B6FV465MAWR4M21F&Hash-Algorithm=SHA256 "HTTP/1.1 206 Partial Content"
+2026-10-26 08:28:24,534 - INFO - HTTP Request: GET https://huggingface.co/datasets/Xnhyacinth/LongBench/resolve/944462f8d7475c8c153be22f890a299fe30254ee/multi_news/test-00000-of-00001.parquet "HTTP/1.1 302 Found"
+2026-10-26 08:28:24,776 - INFO - HTTP Request: GET https://us.aws.cdn.hf.co/xet-bridge-us/67c1a2f8ac258d972abcce84/580c02c7f89ecb20c403c74cb29091bac7cb01f34698a26e3103057d24a93b79?user_id=6a5dd94c2390f9429537838e&X-Xet-Cas-Uid=6a5dd94c2390f9429537838e&response-content-disposition=inline%3B+filename*%3DUTF-8%27%27test-00000-of-00001.parquet%3B+filename%3D%22test-00000-of-00001.parquet%22%3B&xip=7y5P-dyiuFI&Expires=1793003304&Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly91cy5hd3MuY2RuLmhmLmNvL3hldC1icmlkZ2UtdXMvNjdjMWEyZjhhYzI1OGQ5NzJhYmNjZTg0LzU4MGMwMmM3Zjg5ZWNiMjBjNDAzYzc0Y2IyOTA5MWJhYzdjYjAxZjM0Njk4YTI2ZTMxMDMwNTdkMjRhOTNiNzlcXD91c2VyX2lkPTZhNWRkOTRjMjM5MGY5NDI5NTM3ODM4ZSZYLVhldC1DYXMtVWlkPTZhNWRkOTRjMjM5MGY5NDI5NTM3ODM4ZSZyZXNwb25zZS1jb250ZW50LWRpc3Bvc2l0aW9uPWlubGluZSUzQitmaWxlbmFtZSUyQSUzRFVURi04JTI3JTI3dGVzdC0wMDAwMC1vZi0wMDAwMS5wYXJxdWV0JTNCK2ZpbGVuYW1lJTNEJTIydGVzdC0wMDAwMC1vZi0wMDAwMS5wYXJxdWV0JTIyJTNCJnhpcD03eTVQLWR5aXVGSSIsIkNvbmRpdGlvbiI6eyJEYXRlTGVzc1RoYW4iOnsiRXBvY2hUaW1lIjoxNzkzMDAzMzA0fX19XX0_&Signature=MEQCIA0VjgZhtTwVTgQzBJLQyQ1UDk8rv2aJHpRQW2G8Ha%7ETAiBiYP7bAnhdviBqtMPyldOt2fu7lM-7LQiYDan%7E4GeZcQ__&Key-Pair-Id=01KXEF4KZ1B6FV465MAWR4M21F&Hash-Algorithm=SHA256 "HTTP/1.1 206 Partial Content"
+2026-10-26 08:28:24,940 - INFO - HTTP Request: GET https://huggingface.co/datasets/Xnhyacinth/LongBench/resolve/944462f8d7475c8c153be22f890a299fe30254ee/multi_news/test-00000-of-00001.parquet "HTTP/1.1 302 Found"
+2026-10-26 08:28:25,182 - INFO - HTTP Request: GET https://us.aws.cdn.hf.co/xet-bridge-us/67c1a2f8ac258d972abcce84/580c02c7f89ecb20c403c74cb29091bac7cb01f34698a26e3103057d24a93b79?user_id=6a5dd94c2390f9429537838e&X-Xet-Cas-Uid=6a5dd94c2390f9429537838e&xip=7y5P-dyiuFI&response-content-disposition=inline%3B+filename*%3DUTF-8%27%27test-00000-of-00001.parquet%3B+filename%3D%22test-00000-of-00001.parquet%22%3B&Expires=1793003304&Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly91cy5hd3MuY2RuLmhmLmNvL3hldC1icmlkZ2UtdXMvNjdjMWEyZjhhYzI1OGQ5NzJhYmNjZTg0LzU4MGMwMmM3Zjg5ZWNiMjBjNDAzYzc0Y2IyOTA5MWJhYzdjYjAxZjM0Njk4YTI2ZTMxMDMwNTdkMjRhOTNiNzlcXD91c2VyX2lkPTZhNWRkOTRjMjM5MGY5NDI5NTM3ODM4ZSZYLVhldC1DYXMtVWlkPTZhNWRkOTRjMjM5MGY5NDI5NTM3ODM4ZSZ4aXA9N3k1UC1keWl1RkkmcmVzcG9uc2UtY29udGVudC1kaXNwb3NpdGlvbj1pbmxpbmUlM0IrZmlsZW5hbWUlMkElM0RVVEYtOCUyNyUyN3Rlc3QtMDAwMDAtb2YtMDAwMDEucGFycXVldCUzQitmaWxlbmFtZSUzRCUyMnRlc3QtMDAwMDAtb2YtMDAwMDEucGFycXVldCUyMiUzQiIsIkNvbmRpdGlvbiI6eyJEYXRlTGVzc1RoYW4iOnsiRXBvY2hUaW1lIjoxNzkzMDAzMzA0fX19XX0_&Signature=MEYCIQCrmsqsAfcE2zFgIy96jz1ZQcFJ0okPmZi3PnFlqu0K4AIhAKyYJfb3RvAkTyHHSLwkitVCb6b%7E5XI-VQM716DQAVRm&Key-Pair-Id=01KXEF4KZ1B6FV465MAWR4M21F&Hash-Algorithm=SHA256 "HTTP/1.1 206 Partial Content"
+2026-10-26 08:28:25,338 - INFO - Loaded 1 task(s)
+2026-10-26 08:28:26,302 - INFO - HTTP Request: GET https://huggingface.co/api/models/unsloth/Llama-3.1-8B-Instruct "HTTP/1.1 429 Too Many Requests"
+Traceback (most recent call last):
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/run_experiment.py", line 427, in <module>
+    Fire(main)
+    ~~~~^^^^^^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fire/core.py", line 135, in Fire
+    component_trace = _Fire(component, args, parsed_flag_args, context, name)
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fire/core.py", line 468, in _Fire
+    component, remaining_args = _CallAndUpdateTrace(
+                                ~~~~~~~~~~~~~~~~~~~^
+        component,
+        ^^^^^^^^^^
+    ...<2 lines>...
+        treatment='class' if is_class else 'routine',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        target=component.__name__)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fire/core.py", line 684, in _CallAndUpdateTrace
+    component = fn(*varargs, **kwargs)
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/run_experiment.py", line 356, in main
+    run(RunSpec.from_flags(**locals()))
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/run_experiment.py", line 391, in run
+    model, tokenizer = load_model_and_tokenizer(spec.model, spec.device)
+                       ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/compression.py", line 129, in load_model_and_tokenizer
+    tokenizer = AutoTokenizer.from_pretrained(model_name, local_files_only=local)
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/transformers/models/auto/tokenization_auto.py", line 662, in from_pretrained
+    return tokenizer_class_from_name(tokenizer_config_class).from_pretrained(
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        pretrained_model_name_or_path, *inputs, **kwargs
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/transformers/tokenization_utils_base.py", line 1712, in from_pretrained
+    return cls._from_pretrained(
+           ~~~~~~~~~~~~~~~~~~~~^
+        resolved_vocab_files,
+        ^^^^^^^^^^^^^^^^^^^^^
+    ...<9 lines>...
+        **kwargs,
+        ^^^^^^^^^
+    )
+    ^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/transformers/tokenization_utils_base.py", line 1913, in _from_pretrained
+    raise e
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/transformers/tokenization_utils_base.py", line 1900, in _from_pretrained
+    tokenizer = cls(*init_inputs, **init_kwargs)
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/transformers/tokenization_python.py", line 448, in __init__
+    self._add_tokens(
+    ~~~~~~~~~~~~~~~~^
+        [token for token in self.all_special_tokens if token not in self._added_tokens_encoder],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        special_tokens=True,
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/transformers/tokenization_python.py", line 550, in _add_tokens
+    current_vocab = self.get_vocab().copy()
+                    ~~~~~~~~~~~~~~^^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/transformers/tokenization_utils_base.py", line 1435, in get_vocab
+    raise NotImplementedError()
+NotImplementedError

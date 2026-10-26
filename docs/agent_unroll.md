@@ -31,7 +31,6 @@ Only the one decision at turn `k` is made under eviction; everything after it is
 | `--test_command`                                                                                                               | Shell check run in the branch's final environment. The only success oracle.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `--compression_ratios`                                                                                                         | JSON list. `0.0` is **kept** (unlike the entropy sweep) as the re-decode control.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `--turn_stride`, `--n_samples`                                                                                                 | Subsample branch points: first `n_samples` usable turns, every `turn_stride`-th of those.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `--n_mc_samples`, `--mc_batch_size`, `--entropy_max_new_tokens`, `--compute_sequence_KL`, `--n_ece_bins`, `--ece_bin_strategy` | The sampled entropy pass at each branch turn (§5); `n_mc_samples 0` (default) skips it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ## 3. Mechanics
 
@@ -78,53 +77,16 @@ on=["task_id", "config_label"])` (sampled regime) or on `task_id` + `ratio` agai
 `comparison.csv` (TF regime), provided both runs read the same trajectory file with the same
 `n_samples`.
 
-## 5. Sampled entropy at the branch turn (`--n_mc_samples > 0`)
+## 5. Sampled entropy at the branch turns: not here
 
-The sampled-regime metrics of `run_experiment.py` (`docs/entropy_analysis.md` §4) are computed
-for each branch turn's prompt — between the uncompressed and every compressed decode of that
-turn — by calling **the same function the dataset runs call**,
-`entropy_analysis.process_task_sampled(model.model, model.tokenizer, task, ratios, press_name,
-n_sink, n_mc_samples, max_new_tokens, None, decoding_compression_interval,
-decoding_target_size, compute_sequence_KL, mc_batch_size)`, once per turn after that turn's
-rollouts (`entropy_records`). `task` is the turn's `Task` from `load_agent_tasks` (same
-`_usable_turns` indexing as the branches; the pairing is asserted), press settings come from the
-`KVPressLocalModel` config, and the draw length cap is `--entropy_max_new_tokens` (default: the
-model's `max_new_tokens`, so the draws are bounded like the agent's own turn). One call returns
-the `full` row plus one `compressed@r` row per ratio ≠ 0, each split into `all`/`action`/
-`reasoning` spans — the `per_config` layout of §4.8 in the entropy doc, columns unchanged
-(`H_seq`, `H_seq_se`, `varentropy_seq`, `mean_length`, `confidence`, `greedy_length`,
-`cache_seq_length`, `KL_seq`, `KL_seq_se`, `n_KL_samples`, `gold`, `predicted_answer`). Rows are
-appended to `entropy/records.csv`; a resumed run skips `task_id`s already there.
-
-Teacher-forced metrics are not computed (out of scope by choice).
-
-**Calibration target.** After the sweep, `calibration_frame` inner-joins the entropy rows with
-`unroll.csv` on `(task_id, config_label)` and sets `primary_score = success` (the branch's
-rollout outcome, 0/1), `error = 1 − primary_score`, `completion = gold`. `ratio 0.0` must
-therefore be in the sweep (asserted): the `full` entropy rows are scored by the full-attention
-rollout, and `comparison.csv` pairs every compressed row against them. The frame then goes
-through `entropy_analysis.write_sampled_outputs(..., dataset_key="agent",
-primary_metric="success", compute_bertscore=False, ...)` — the exact writer the dataset runs use
-for their per-span directories — into `entropy/` (span `all`) and `entropy/action/`,
-`entropy/reasoning/`:
-
-| File                                                                                                                                                                                                                                          | Reading in this context                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `entropy/per_config.csv`                                                                                                                                                                                                                      | entropy rows + `success`, `primary_score`, `error`, `completion`.                                                                                                                                                                                                                                                                                                                                                                                  |
-| `entropy/comparison.csv`                                                                                                                                                                                                                      | per `(task_id, ratio)`: `H_seq_full`, `H_seq_comp`, `IG_seq`, `KL_seq`, `confidence_*`, `primary_score_full`/`primary_score_comp` = rollout success of the full / compressed branch, `delta_primary_score`.                                                                                                                                                                                                                                                                |
-| `entropy/summary.csv`                                                                                                                                                                                                                         | per `config_label`: `accuracy` **= rollout success rate** (equals `success_rate` in the top-level `summary.csv`), `ece` = ECE of `confidence` against success, `{action,reasoning}_{exact_match,f1}_mean` = the greedy re-decode inside the entropy pass scored against the recorded turn (note: not the rollout's decode; the two greedy paths differ in implementation and can disagree), `H_seq_/confidence_/greedy_length_/KL_seq_{mean,std}`. |
-| `entropy/calibration.<fmt>`, `entropy_vs_error_ratio_*.<fmt>`, `quality_bars_and_entropy_traces`, `answer_quality_correct_fraction`, `accuracy_vs_compression_ratio`, `distortion_*`, `KL_*`, `information_gain_*`, `entropy_traces_per_task` | the sampled-regime figure set with "answer quality" = rollout success. `_is_binary_score` in `plot_quality_traces` detects the 0/1 score and draws the correct-fraction variant.                                                                                                                                                                                                                                                                   |
-
-Cost: per branch turn, `n_mc_samples` draws under `full` and under each ratio, plus one forced
-re-scoring of `full`'s draws per ratio for `KL_seq`, plus one greedy pass per config — i.e. the
-dataset sampled regime's cost per task, on top of the rollouts. `--mc_batch_size` bounds memory.
-With fewer than `4 × n_ece_bins` branch turns the ECE is logged as illustrative only.
-
-One press implementation is in play: the rollout's turn `k` is evicted by
-`KVPressLocalModel._build_press` and the entropy pass by `compression.build_press`, which the
-former calls (unified 2026-10-22; before that they were separate copies whose `expected_attention`
-`epsilon` differed), so the `cache_seq_length` on the `model_log.jsonl` line 0 and on the
-`compressed@r` entropy row describe the same eviction rule; they are not asserted equal.
+Until 2026-10-23 this script could also run the sampled entropy pass itself (`--n_mc_samples > 0`)
+and write `entropy/`. That mode was removed: the cluster pipeline never used it, it duplicated
+`run_experiment.py --trajectory_path` with differences that could make the two disagree (no
+`--seed`, press settings from the YAML instead of the CLI, no MC sharding), and its by-outcome
+plots duplicated `entropy_by_outcome.py` (since renamed `calibrate_against_rollouts.py`). `entropy/` now always comes from
+`run_experiment.py --trajectory_path` (`sampled_prefill_agent_array.sh`, pooled by
+`agent_mc_merge.sh` with `--merge_from`), and `src/agent/calibrate_against_rollouts.py` pairs it with this
+script's `unroll.csv` into `entropy/by_tests_passed/` and `entropy/by_resolved/`.
 
 ## 6. Caveats
 

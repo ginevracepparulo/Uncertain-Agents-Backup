@@ -1,5 +1,12 @@
 # kvpress entropy analysis — overview
 
+> **Note (2026-10-23):** the decode loops this document traces (`sample_chunk`, `score_chunk`,
+> `score_KL_rb_chunk`, `greedy_generate_output`, and `run_teacher_forced_task`'s `decode_per_token`
+> branch) were replaced by `src/decoding.py`: `sample`, `decode` and `replay` (known tokens fed
+> back through a cache: the KL passes and teacher-forcing), sharing one position rule (`_feed`).
+> `replay` feeds tokens in blocks of `REPLAY_BLOCK` unless the press evicts while decoding.
+> The estimators and alignments described below are unchanged.
+
 This is the overview document for the entropy-analysis experiment under
 `Caching/src/`. It was written by reading the code, not by running it; every
 claim cites the function it comes from. Where the module docstring of `run_experiment.py`

@@ -34,7 +34,6 @@ so a run copies the flags of the recording it branches from:
         -c model.model_name=unsloth/Llama-3.2-1B-Instruct -c model.max_new_tokens=512 \\
         --compression_ratios "[0.0, 0.25, 0.5, 0.75]" --step_limit 20 \\
         --test_command "python -c 'from prime import is_prime; assert is_prime(7) and not is_prime(8)'" \\
-        [--n_mc_samples 100 --mc_batch_size 25] \\
         -o results/agent_unroll/llama32_1b/prime_task
 
 Add `-c model.decoding_compression_interval=4` for decode-time eviction; `press_name`, `n_sink`
@@ -42,19 +41,11 @@ and `decoding_target_size` are likewise read off the model config. The environme
 assumes the recorded commands are deterministic; `replay_mismatches` counts observations that
 came back different from the recording and is the thing to look at when a branch surprises you.
 
-With `--n_mc_samples > 0` every branch turn additionally gets the sampled-regime metrics of
-`run_experiment.py` (H_seq, confidence, KL_seq, per action/reasoning span) under full attention
-and every ratio, computed by `process_task_sampled` on the same model the rollouts use. They are
-written under `entropy/` by `write_run_outputs.write_sampled_run_outputs` itself, so those files
-are exactly what `run_experiment.py` writes for the same records (`primary_score` = the agent
-metric, `--ece_metric`). The rollout outcomes are added only as extra plots:
-`entropy/by_tests_passed/` and `entropy/by_resolved/` redraw the calibration figures with that
-outcome as the score, asking whether uncertainty at turn k predicted solving the task.
-
-Add `--category_model` (needs `--n_mc_samples > 0`) to additionally get `H_cat`/`KL_cat`/
-`IG_cat`: the same H_seq/KL_seq axis, but over the action *category* an LLM assigns to each
-MC draw's tool call instead of over its exact tokens (see `action_taxonomy`
-/ `action_classifier`). Per-draw category assignments land in `entropy/categories.csv`.
+The entropy metrics of the same turns (H_seq, confidence, KL_seq, per action/reasoning span) are
+not computed here: `run_experiment.py --trajectory_path` samples them into `entropy/` (split into
+MC sub-batches and merged, see slurm/arrays_agent/benchmark/), and `calibrate_against_rollouts.py` pairs
+them with this script's `unroll.csv`, redrawing the calibration figures with the rollout outcome
+as the score in `entropy/by_tests_passed/` and `entropy/by_resolved/`.
 """
 
 import json
@@ -68,7 +59,6 @@ from typing import Callable, Optional
 
 import matplotlib
 import pandas as pd
-import torch
 import typer
 
 matplotlib.use("Agg")
@@ -87,20 +77,11 @@ SRC_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC_DIR))
 sys.path.append(str(SRC_DIR.parent / "third_party" / "kvpress" / "evaluation"))
 
-from dataset.create_agentic_tasks import SPANS, load_agent_branches, load_agent_tasks  # noqa: E402
+from dataset.create_agentic_tasks import load_agent_branches  # noqa: E402
 from benchmarks.agent.calculate_metrics import score_turn  # noqa: E402
-from agent.action_classifier import load_cache, make_classifier, save_cache  # noqa: E402
-from agent.action_taxonomy import Taxonomy  # noqa: E402
-from agent.agent_utils import category_samples_frame  # noqa: E402
 from agent.unroll_grading import make_grader, test_outcome  # noqa: E402
-from dataset.benchmark_tasks import Task  # noqa: E402
-from convergence import check_convergence_grid, default_convergence_grid  # noqa: E402
 from output.agent_plots import plot_success_by_turn, plot_tests_status_by_turn  # noqa: E402
-from output.entropy_plots import set_format  # noqa: E402
-from output.read_write_convergence import read_convergence  # noqa: E402
-from output.write_run_outputs import load_sampled_records, plot_scored_outputs, write_sampled_run_outputs  # noqa: E402
-from run_dir import RunDir, config_label, provenance  # noqa: E402
-from sampled_run import process_task_sampled  # noqa: E402
+from run_dir import config_label, provenance  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +113,7 @@ class BranchAgent(DefaultAgent):
 
 def write_run_config(out_dir: Path, run_args: dict) -> None:
     """The unroll directory's `config.json`: the exact args plus provenance, as a run directory's
-    has. The entropy pass's own run directory (`entropy/`) gets its own, see `main`."""
+    has."""
     (out_dir / "config.json").write_text(json.dumps({"args": run_args, **provenance()}, indent=2, default=str))
 
 
@@ -339,85 +320,6 @@ def summarize(unroll: pd.DataFrame, gold: dict) -> pd.DataFrame:
     return summary
 
 
-@torch.no_grad()
-def entropy_records(
-    task: Task, ratios: list[float], model, n_mc_samples: int, max_new_tokens: int,
-    compute_sequence_KL: bool, mc_batch_size: Optional[int],
-    classify_fn: Optional[Callable[[list[str]], list[str]]] = None,
-    convergence_grid: Optional[list[int]] = None,
-    mc_score_batch_size: Optional[int] = None,
-    mc_auto_batch: bool = True,
-    mc_memory_margin: float = 0.7,
-    mc_memory_reserve_gib: float = 2.0,
-    run_label: str = "",
-) -> tuple[pd.DataFrame, dict[str, list[str]], pd.DataFrame, pd.DataFrame]:
-    """The sampled-regime metrics of `run_experiment` (H_seq, confidence, KL_seq, per span,
-    plus H_cat/KL_cat when `classify_fn` is set), its convergence traces and per-draw terms
-    (`process_task_sampled`'s four return values) for one branch turn's prompt, under full
-    attention and every ratio -- the very function the dataset runs call, pointed at the model
-    the rollouts use. One call per turn: `full`'s draws are shared by all ratios' KL estimates,
-    so one call with the whole ratio list is the sweep.
-
-    The press is built by `compression.build_press`, and so is the rollout's
-    (`KVPressLocalModel._build_press` calls it), so both evict on the same rule.
-    """
-    cfg = model.config
-    return process_task_sampled(
-        model.model, model.tokenizer, task, ratios, cfg.press_name, cfg.n_sink, n_mc_samples, max_new_tokens,
-        None, cfg.decoding_compression_interval, cfg.decoding_target_size, compute_sequence_KL, mc_batch_size,
-        classify_fn, convergence_grid, mc_score_batch_size,
-        mc_auto_batch=mc_auto_batch, mc_memory_margin=mc_memory_margin,
-        mc_memory_reserve_gib=mc_memory_reserve_gib, run_label=run_label,
-    )
-
-
-OUTCOMES = ("tests_passed", "resolved")
-
-
-def write_entropy_outputs(
-    out_dir: Path, unroll: pd.DataFrame, raw_by_id: dict[str, dict], ece_metric: str, n_ece_bins: int,
-    ece_bin_strategy: str, compute_sequence_KL: bool, n_mc_samples: int,
-) -> None:
-    """`entropy/` for the branch turns, in two parts that never touch each other.
-
-    1. Everything `run_experiment.py --trajectory_path` writes for these records -- the CSVs,
-       the KL/IG plots and the calibration plots scored by the agent metric (`action_f1` for
-       the turn and `action/`, `reasoning_f1` for `reasoning/`) -- by the very same
-       `write_sampled_run_outputs`, so the files are identical whichever script made them.
-    2. `entropy/by_<outcome>/` (and its `action/`, `reasoning/`): only the score-dependent
-       plots, redrawn with the rollout's `tests_passed` / `resolved` as the score -- did the
-       uncertainty at turn k under ratio r predict whether continuing from it passed the tests /
-       resolved the instance. In memory only; the outcomes stay in `unroll.csv`, no CSV gains
-       them. An outcome with no values (`resolved` on an ungraded run) gets no directory.
-    """
-    records = load_sampled_records(out_dir / "records.csv")
-    write_sampled_run_outputs(
-        records, raw_by_id, out_dir, "agent", ece_metric, False, n_ece_bins, ece_bin_strategy,
-        compute_sequence_KL, read_convergence(out_dir / "convergence.csv"), n_mc_samples,
-    )
-
-    raw_df = pd.DataFrame([{"task_id": tid, **raw} for tid, raw in raw_by_id.items()])
-    scored = records.merge(raw_df, on="task_id", how="left")
-    for outcome in OUTCOMES:
-        if outcome not in unroll.columns or unroll[outcome].isna().all():
-            continue
-        target = unroll[["task_id", "config_label", outcome]].dropna(subset=[outcome])
-        # Inner join: an entropy row whose branch has no rollout outcome (a resumed run that
-        # added ratios) is left out rather than scored NaN.
-        frame = scored.merge(target.astype({outcome: float}), on=["task_id", "config_label"], how="inner")
-        frame["primary_score"] = frame[outcome]
-        frame["error"] = 1.0 - frame["primary_score"]
-        outcome_dir = out_dir / f"by_{outcome}"
-        for span in ("all", *SPANS):
-            span_rows = frame[frame["span"] == span]
-            if span_rows.empty:
-                continue
-            span_dir = outcome_dir if span == "all" else outcome_dir / span
-            span_dir.mkdir(parents=True, exist_ok=True)
-            plot_scored_outputs(span_rows, span_dir, "agent", outcome, False, n_ece_bins, ece_bin_strategy, external_score=True)
-        logger.info(f"entropy plots scored by {outcome} -> {outcome_dir}")
-
-
 app = typer.Typer(add_completion=False)
 
 
@@ -436,27 +338,10 @@ def main(
     turn_stride: int = typer.Option(1, "--turn_stride", "--turn-stride", help="Branch from every k-th usable turn"),
     task: str = typer.Option("", "-t", "--task", help="Task text for template variables (only needed if a template reads it)"),
     fig_format: str = typer.Option("png", "--fig_format", "--fig-format"),
-    n_mc_samples: int = typer.Option(0, "--n_mc_samples", "--n-mc-samples", help="MC draws per config for the sampled entropy metrics at each branch turn; 0 skips them"),
-    mc_batch_size: Optional[int] = typer.Option(None, "--mc_batch_size", "--mc-batch-size", help="Rows per forward pass when sampling the MC draws; None = all at once"),
-    mc_score_batch_size: Optional[int] = typer.Option(None, "--mc_score_batch_size", "--mc-score-batch-size", help="Rows per pass when re-scoring full's draws for KL (default: --mc_batch_size). The Rao-Blackwellized KL pass holds two caches per row, so ~half of --mc_batch_size fits"),
-    mc_auto_batch: bool = typer.Option(True, "--mc_auto_batch/--no_mc_auto_batch", "--mc-auto-batch/--no-mc-auto-batch", help="Size each pass's rows from the context length and per-GPU memory (mc_batching.mc_batch_size_for_context), with --mc_batch_size/--mc_score_batch_size as caps"),
-    mc_memory_margin: float = typer.Option(0.7, "--mc_memory_margin", "--mc-memory-margin", help="Fraction of each GPU's modelled free memory the MC caches may use"),
-    mc_memory_reserve_gib: float = typer.Option(2.0, "--mc_memory_reserve_gib", "--mc-memory-reserve-gib", help="Fixed per-GPU overhead (CUDA context, workspaces) set aside before sizing the MC batch"),
-    convergence_grid: Optional[str] = typer.Option(None, "--convergence_grid", "--convergence-grid", help="JSON list of sample sizes N for the convergence trace of every estimator: each N recomputes the estimate and its standard error from the first N of the --n_mc_samples draws (needs 2 <= N <= n_mc_samples). Default: powers of two from 2 up to n_mc_samples"),
-    entropy_max_new_tokens: Optional[int] = typer.Option(None, "--entropy_max_new_tokens", "--entropy-max-new-tokens", help="Draw length cap (default: the model's max_new_tokens)"),
-    compute_sequence_KL: bool = typer.Option(True, "--compute_sequence_KL/--no_compute_sequence_KL", "--compute-sequence-KL/--no-compute-sequence-KL"),
-    category_model: Optional[str] = typer.Option(None, "--category_model", "--category-model", help="litellm model string; classifies each MC draw's tool call into an action category (needs --n_mc_samples > 0). Unset skips categorization entirely"),
-    category_taxonomy_path: Optional[Path] = typer.Option(None, "--category_taxonomy_path", "--category-taxonomy-path", help="Taxonomy JSON to load and merge newly-proposed categories into; unset starts fresh and discards growth"),
-    category_cache_path: Optional[Path] = typer.Option(None, "--category_cache_path", "--category-cache-path", help="command -> category cache, persisted across runs so identical commands are classified once"),
-    ece_metric: str = typer.Option("action_f1", "--ece_metric", "--ece-metric", help="Agent metric scoring entropy/'s own calibration plots, as run_experiment.py's --ece_metric: action_exact_match, action_f1, reasoning_exact_match or reasoning_f1. The rollout outcomes get entropy/by_<outcome>/ regardless"),
-    n_ece_bins: int = typer.Option(5, "--n_ece_bins", "--n-ece-bins"),
-    ece_bin_strategy: str = typer.Option("quantile", "--ece_bin_strategy", "--ece-bin-strategy"),
 ) -> None:
     run_args = dict(locals())
     assert fig_format in FIG_FORMATS, f"fig_format must be one of {FIG_FORMATS}"
-    set_format(fig_format)
     ratios = [float(r) for r in json.loads(compression_ratios)]
-    grid = [int(n) for n in json.loads(convergence_grid)] if convergence_grid is not None else None
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     output_dir.mkdir(parents=True, exist_ok=True)
     logging.getLogger().addHandler(logging.FileHandler(output_dir / "run.log"))
@@ -495,42 +380,10 @@ def main(
         done = set(zip(previous["task_id"], previous["ratio"]))
         logger.info(f"resuming: {len(done)} (task_id, ratio) pairs already in {unroll_path}")
 
-    # The entropy pass sees each turn as the same `Task` the entropy runs use; both loaders index
-    # turns through `_usable_turns`, so tasks[i] is branches[i] -- asserted, not assumed.
-    tasks = []
-    entropy_dir = output_dir / "entropy"
-    if n_mc_samples > 0:
-        # `full`'s entropy rows are calibrated against the ratio-0.0 rollout and every comparison
-        # row pairs against them, so the sweep must include the control.
-        assert 0.0 in ratios, "--n_mc_samples needs ratio 0.0 in --compression_ratios (the full-attention rollout)"
-        check_convergence_grid(grid if grid is not None else default_convergence_grid(n_mc_samples), n_mc_samples)
-        tasks = load_agent_tasks(Task, trajectory_path, n_samples)[::turn_stride]
-        assert [t.task_id for t in tasks] == [b["task_id"] for b in branches]
-
     model = get_model(config=config.get("model", {}))
     assert type(model).__name__ == "KVPressLocalModel", "agent_unroll needs model.model_class=mini_swe_agent_model.KVPressLocalModel"
 
-    entropy_run, entropy_done = None, set()
-    if n_mc_samples > 0:
-        # The entropy pass is a sampled, agentic run of its own. Its config.json records the
-        # unroll's args plus the press settings it actually ran under, which come from the
-        # model's YAML config rather than from any unroll flag.
-        press_args = {key: getattr(model.config, key) for key in (
-            "model_name", "press_name", "n_sink", "decoding_compression_interval", "decoding_target_size", "max_new_tokens",
-        )}
-        entropy_run = RunDir.create(entropy_dir, "sampled", agentic=True, run_args={**run_args, "model": press_args})
-        entropy_done = entropy_run.completed_task_ids()
-
-    # See run_experiment.main: built once and shared across turns so the cache and any
-    # taxonomy growth accumulate over the whole run rather than resetting per turn.
-    classify_fn, taxonomy, category_cache = None, None, None
-    if category_model is not None:
-        assert n_mc_samples > 0, "--category_model needs --n_mc_samples > 0"
-        taxonomy = Taxonomy.load(category_taxonomy_path) if category_taxonomy_path else Taxonomy()
-        category_cache = load_cache(category_cache_path)
-        classify_fn = make_classifier(taxonomy, category_model, category_cache)
-
-    for i, branch in enumerate(branches):
+    for branch in branches:
         branch_config = agent_config
         if recorded_limit is not None:
             branch_config = {**agent_config, "step_limit": branch_step_limit(branch, recorded_limit)}
@@ -545,29 +398,6 @@ def main(
                 f"reproduces_gold={row['reproduces_gold']} replay_mismatches={row['replay_mismatches']}"
             )
             pd.DataFrame([row]).to_csv(unroll_path, mode="a", header=not unroll_path.exists(), index=False)
-        if n_mc_samples > 0 and branch["task_id"] not in entropy_done:
-            records, category_samples, convergence, draws = entropy_records(
-                tasks[i], ratios, model, n_mc_samples, entropy_max_new_tokens or model.config.max_new_tokens,
-                compute_sequence_KL, mc_batch_size, classify_fn, grid, mc_score_batch_size,
-                mc_auto_batch=mc_auto_batch, mc_memory_margin=mc_memory_margin,
-                mc_memory_reserve_gib=mc_memory_reserve_gib,
-                # The agent runs keep each trajectory in a directory named after its instance.
-                run_label=Path(trajectory_path).parent.name,
-            )
-            entropy_run.append_task(
-                branch["task_id"], records, convergence=convergence, draws=draws,
-                categories=category_samples_frame(category_samples, branch["task_id"]),
-                scorer_inputs=tasks[i].raw or {},
-            )
-            if classify_fn is not None:
-                if category_taxonomy_path:
-                    taxonomy.save(category_taxonomy_path)
-                if category_cache_path:
-                    save_cache(category_cache, category_cache_path)
-            logger.info(
-                f"task {branch['task_id']} entropy:\n"
-                + records[records["span"] == "all"][["config_label", "H_seq", "confidence", "KL_seq"]].to_string(index=False)
-            )
 
     unroll = pd.read_csv(unroll_path, dtype={"task_id": str}, keep_default_na=False, na_values=[""])
     branches_table = branch_table(unroll)
@@ -585,11 +415,6 @@ def main(
         }
         plot_tests_status_by_turn(
             unroll, reports, read_tests_status(output_dir / "gold"), output_dir, plot_title, fig_format,
-        )
-    if n_mc_samples > 0:
-        write_entropy_outputs(
-            entropy_dir, unroll, {t.task_id: t.raw for t in tasks}, ece_metric, n_ece_bins, ece_bin_strategy,
-            compute_sequence_KL, n_mc_samples,
         )
 
 

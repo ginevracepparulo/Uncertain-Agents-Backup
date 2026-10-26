@@ -1,5 +1,12 @@
 # The `src/` pipeline (`run_experiment.py` and its modules): what the code does
 
+> **Note (2026-10-23):** the decode loops this document traces (`sample_chunk`, `score_chunk`,
+> `score_KL_rb_chunk`, `greedy_generate_output`, and `run_teacher_forced_task`'s `decode_per_token`
+> branch) were replaced by `src/decoding.py`: `sample`, `decode` and `replay` (known tokens fed
+> back through a cache: the KL passes and teacher-forcing), sharing one position rule (`_feed`).
+> `replay` feeds tokens in blocks of `REPLAY_BLOCK` unless the press evicts while decoding.
+> The estimators and alignments described below are unchanged.
+
 Written 2026-09-11 (run 2) by reading `entropy_analysis.py` (now `src/run_experiment.py`) top to
 bottom, when it was one 3,500-line file. **Updated 2026-10-14** after that file was split into the
 modules listed in §0 and the sampled estimators were moved into `entropy_metrics.py`, and

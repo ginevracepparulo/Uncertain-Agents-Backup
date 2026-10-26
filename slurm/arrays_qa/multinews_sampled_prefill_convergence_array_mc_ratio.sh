@@ -1,10 +1,10 @@
 #!/bin/bash
 #SBATCH -A naiss2026-3-450-gpu
-#SBATCH -J multi_news_sampled_prefill_conv_mc_ratio
+#SBATCH -J conv_mc_ratio_2
 #SBATCH -p gpu
 #SBATCH --gpus 1
 #SBATCH -t 01:00:00
-#SBATCH --array=0-159
+#SBATCH --array=0-799
 #SBATCH -o logs/%x_%A_%a.out
 #SBATCH -e logs/%x_%A_%a.err
 #SBATCH --mail-type=BEGIN,END,FAIL,TIME_LIMIT_80
@@ -19,17 +19,29 @@ N_MC=1024
 N_MC_SHARDS=4   # 2046 draws = 4 independently seeded sub-batches of 512, 512, 511, 511
 # 0.0 is full attention, which every task runs anyway (KL is measured against it), so only
 # the compressed ratios are split out
-RATIOS=(0.25 0.95)
+RATIOS=(0.5 0.75)
 N_RATIOS=${#RATIOS[@]}
+# Repeated trials: the whole 2046-draw pool drawn N_MC_TRIALS times with independent seeds, for
+# the across-trial spread se_mc. Trial 0 is seeded exactly as runs made before trials existed, so
+# those dirs (task_*_r*_mc*, no _t suffix) already are trial 0: draw trials FIRST_TRIAL.. only.
+# Set FIRST_TRIAL=0 for a ratio or example that has no trial 0 yet.
+N_MC_TRIALS=10
+FIRST_TRIAL=0
+N_NEW_TRIALS=$(( N_MC_TRIALS - FIRST_TRIAL ))
 
-# one array task per (example, ratio, MC sub-batch):
-# 160 tasks = examples 0..N_SAMPLES-1 x N_RATIOS ratios x N_MC_SHARDS
-# (keep --array above at 0..N_SAMPLES*N_RATIOS*N_MC_SHARDS-1)
-(( SLURM_ARRAY_TASK_ID >= 0 && SLURM_ARRAY_TASK_ID < N_SAMPLES * N_RATIOS * N_MC_SHARDS )) || { echo "bad index $SLURM_ARRAY_TASK_ID"; exit 1; }
-MC_SHARD=$(( SLURM_ARRAY_TASK_ID % N_MC_SHARDS ))
-RATIO=${RATIOS[$(( (SLURM_ARRAY_TASK_ID / N_MC_SHARDS) % N_RATIOS ))]}
-TASK=$(( SLURM_ARRAY_TASK_ID / (N_MC_SHARDS * N_RATIOS) ))
-echo "task $SLURM_ARRAY_TASK_ID: model=$MODEL press=$PRESS dataset=$DATASET example=$TASK ratio=$RATIO mc_shard=$MC_SHARD/$N_MC_SHARDS"
+# one array task per (example, ratio, MC sub-batch, trial):
+# 1440 tasks = examples 0..N_SAMPLES-1 x N_RATIOS ratios x N_MC_SHARDS x N_NEW_TRIALS
+# The cluster caps array indices at 1000 (MaxArraySize=1001), so the 1440 tasks go in as two
+# arrays of 720, the second shifted by ARRAY_OFFSET:
+#   sbatch multinews_sampled_prefill_convergence_array_mc_ratio.sh
+#   sbatch --export=ALL,ARRAY_OFFSET=720 multinews_sampled_prefill_convergence_array_mc_ratio.sh
+IDX=$(( SLURM_ARRAY_TASK_ID + ${ARRAY_OFFSET:-0} ))
+(( IDX >= 0 && IDX < N_SAMPLES * N_RATIOS * N_MC_SHARDS * N_NEW_TRIALS )) || { echo "bad index $IDX"; exit 1; }
+MC_SHARD=$(( IDX % N_MC_SHARDS ))
+RATIO=${RATIOS[$(( (IDX / N_MC_SHARDS) % N_RATIOS ))]}
+TRIAL=$(( FIRST_TRIAL + IDX / (N_MC_SHARDS * N_RATIOS * N_SAMPLES) ))
+TASK=$(( (IDX / (N_MC_SHARDS * N_RATIOS)) % N_SAMPLES ))
+echo "task $IDX (array index $SLURM_ARRAY_TASK_ID): model=$MODEL press=$PRESS dataset=$DATASET example=$TASK ratio=$RATIO mc_shard=$MC_SHARD/$N_MC_SHARDS trial=$TRIAL/$N_MC_TRIALS"
 
 PROJ=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp
 
@@ -45,10 +57,10 @@ cd "$PROJ/Caching"
 # fail immediately rather than burning 5 hours on CPU
 python -c "import torch; assert torch.cuda.is_available(), 'NO GPU VISIBLE'; print(torch.__version__, torch.cuda.get_device_name(0))"
 
-# one dir per (example, ratio, sub-batch): records.csv / convergence.csv are plain appends, not
+# one dir per (example, ratio, sub-batch, trial): records.csv / convergence.csv are plain appends, not
 # safe to share. Each dir also holds a `full` config; the merge keeps one per example and pools
 # the sub-batches back into $N_MC-draw estimates.
-OUT=./results/entropy_analysis/$MODELTAG/longbench/$DATASET/$PRESS/sampled_prefill/convergence_mc_ratio/task_${TASK}_r${RATIO}_mc$MC_SHARD
+OUT=./results/entropy_analysis/$MODELTAG/longbench/$DATASET/$PRESS/sampled_prefill/convergence_mc_ratio/task_${TASK}_r${RATIO}_mc${MC_SHARD}_t$TRIAL
 mkdir -p "$OUT"
 
 # the convergence grid (default: powers of two up to $N_MC) is over the pooled draws; each
@@ -60,6 +72,7 @@ python src/run_experiment.py \
     --dataset longbench --data_dir "$DATASET" --n_samples $N_SAMPLES --task_ids "[$TASK]" --aggregate False \
     --compression_ratios "[$RATIO]" \
     --n_mc_samples $N_MC --n_mc_shards $N_MC_SHARDS --mc_shard $MC_SHARD \
+    --n_mc_trials $N_MC_TRIALS --mc_trial $TRIAL \
     --is_mc_nested False \
     --device cuda \
     --output_dir "$OUT" \

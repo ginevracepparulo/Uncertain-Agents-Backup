@@ -10,7 +10,10 @@
 #SBATCH --mail-user=gmce@kth.se
 
 # Merges the per-example dirs written by multinews_sampled_prefill_convergence_array.sh and
-# runs only the aggregation (no model is loaded). Chain it after the array with
+# runs only the aggregation (no model is loaded; the GPU partition is only for the aarch64 venv).
+# Shards written before the run directory existed (2026-10-23) must first be migrated:
+#   python src/migrate_run_dirs.py <their results dir> --apply
+# Chain it after the array with
 #   sbatch --dependency=afterany:<array job id> multinews_sampled_prefill_convergence_merge.sh
 # afterany so it still merges whatever finished if some array tasks time out; rerun it any
 # time more shards complete.
@@ -25,6 +28,7 @@
 #   CONVERGENCE_GRID  --convergence_grid, e.g. "[16, 32, 64]"; empty = the power-of-two default
 #   IS_MC_NESTED      --is_mc_nested, True or False
 #   RATIOS            --compression_ratios: the union over the shards, plus 0.0
+#   N_MC_TRIALS       --n_mc_trials: the largest over the shards (dirs without it are trial 0)
 # All shards must agree on the first three (the merge stops otherwise). Any of them can be
 # overridden by exporting it, e.g.
 #   sbatch --export=ALL,N_MC=2046 multinews_sampled_prefill_convergence_merge.sh convergence_mc_ratio
@@ -74,6 +78,8 @@ for path in configs:
             sys.exit(f"shards disagree on {key}: {settings[key]!r} vs {value!r} in {path}; export {key} to choose")
     ratios.update(float(r) for r in as_list(args["compression_ratios"]))
 settings["RATIOS"] = json.dumps(sorted(ratios))
+# Shards from before repeated trials existed record no n_mc_trials: they are trial 0 of the rest.
+settings["N_MC_TRIALS"] = str(max(json.load(open(p))["args"].get("n_mc_trials", 1) for p in configs))
 for key, value in settings.items():
     print(f"SHARD_{key}={shlex.quote(value)}")
 EOF
@@ -83,13 +89,15 @@ N_MC=${N_MC:-$SHARD_N_MC}
 CONVERGENCE_GRID=${CONVERGENCE_GRID-$SHARD_CONVERGENCE_GRID}
 IS_MC_NESTED=${IS_MC_NESTED:-$SHARD_IS_MC_NESTED}
 RATIOS=${RATIOS:-$SHARD_RATIOS}
-echo "merge settings: N_MC=$N_MC CONVERGENCE_GRID=${CONVERGENCE_GRID:-<default>} IS_MC_NESTED=$IS_MC_NESTED RATIOS=$RATIOS"
+N_MC_TRIALS=${N_MC_TRIALS:-$SHARD_N_MC_TRIALS}
+echo "merge settings: N_MC=$N_MC CONVERGENCE_GRID=${CONVERGENCE_GRID:-<default>} IS_MC_NESTED=$IS_MC_NESTED RATIOS=$RATIOS N_MC_TRIALS=$N_MC_TRIALS"
 
 GRID_ARGS=()
 [[ -n "$CONVERGENCE_GRID" ]] && GRID_ARGS=(--convergence_grid "$CONVERGENCE_GRID")
 
 # same args as the array (minus --task_ids / --aggregate False / the shard flags): the dataset
-# args give the scorers each task's raw row, and the MC settings rebuild the shards' grid
+# args fix the task list (the scores come from the scorer inputs each shard stored), and the MC
+# settings rebuild the shards' grid
 python src/run_experiment.py \
     --merge_from "$CONV/task_*" \
     --model "$MODEL" \
@@ -100,5 +108,6 @@ python src/run_experiment.py \
     --n_mc_samples "$N_MC" \
     "${GRID_ARGS[@]}" \
     --is_mc_nested "$IS_MC_NESTED" \
+    --n_mc_trials "$N_MC_TRIALS" \
     --output_dir "$OUT" \
     2>&1 | tee "$OUT/my_log.log"

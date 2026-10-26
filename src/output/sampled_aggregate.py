@@ -6,12 +6,12 @@ Sampled aggregation: pair `full` against each compressed config per task, and su
 config across tasks (benchmark metrics, mean score, ECE).
 """
 
-from typing import Optional
+from typing import Callable
 
 import pandas as pd
 
-from dataset.benchmark_tasks import benchmark_metrics_aggregate
 from calibration import compute_ece
+from run_dir import context_lengths
 
 
 def build_sampled_comparison(per_config: pd.DataFrame) -> pd.DataFrame:
@@ -29,12 +29,13 @@ def build_sampled_comparison(per_config: pd.DataFrame) -> pd.DataFrame:
     # object-dtype Series-of-Series. `main` already dedupes; this keeps the function safe to
     # call on a raw CSV too.
     full = (
-        per_config[per_config["kv_caching"] == "full"]
+        per_config[per_config["config_label"] == "full"]
         .drop_duplicates(subset="task_id", keep="last")
         .set_index("task_id")
     )
+    lengths = context_lengths(per_config)
     rows = []
-    for _, c in per_config[per_config["kv_caching"] == "compressed"].iterrows():
+    for _, c in per_config[per_config["config_label"] != "full"].iterrows():
         f = full.loc[c["task_id"]]
         H_seq_se_full = f.get("H_seq_se", float("nan"))
         H_seq_se_comp = c.get("H_seq_se", float("nan"))
@@ -42,19 +43,17 @@ def build_sampled_comparison(per_config: pd.DataFrame) -> pd.DataFrame:
         H_seq_rb_se_comp = c.get("H_seq_rb_se", float("nan"))
         rows.append(
             {
-                "regime": "sampled",
                 "task_id": c["task_id"],
+                "config_label": c["config_label"],
                 "ratio": c["ratio"],
-                "context_length": f.get("cache_seq_length", float("nan")),
+                "context_length": lengths.get(c["task_id"], float("nan")),
                 "H_seq_full": f["H_seq"],
                 "H_seq_comp": c["H_seq"],
                 "H_seq_se_full": H_seq_se_full,
                 "H_seq_se_comp": H_seq_se_comp,
-                "IG_seq": c["H_seq"] - f["H_seq"],
-                # full and compressed are independent Monte Carlo draws (see `run_config`), so
-                # Var(H_comp - H_full) = Var(H_comp) + Var(H_full); each `H_seq_se` is already
-                # a standard error (sqrt of a variance-of-the-mean), so combine in quadrature.
-                "IG_seq_se": (H_seq_se_full**2 + H_seq_se_comp**2) ** 0.5,
+                # The records carry IG on the compressed row (`sampled_metrics.with_information_gain`).
+                "IG_seq": c["IG_seq"],
+                "IG_seq_se": c["IG_seq_se"],
                 "KL_seq": c.get("KL_seq", float("nan")),
                 "KL_seq_se": c.get("KL_seq_se", float("nan")),
                 # Absent from records written before the Rao-Blackwellized estimators existed.
@@ -62,9 +61,8 @@ def build_sampled_comparison(per_config: pd.DataFrame) -> pd.DataFrame:
                 "H_seq_rb_comp": c.get("H_seq_rb", float("nan")),
                 "H_seq_rb_se_full": H_seq_rb_se_full,
                 "H_seq_rb_se_comp": H_seq_rb_se_comp,
-                "IG_seq_rb": c.get("H_seq_rb", float("nan")) - f.get("H_seq_rb", float("nan")),
-                # Independent draws per config, as for IG_seq_se above.
-                "IG_seq_rb_se": (H_seq_rb_se_full**2 + H_seq_rb_se_comp**2) ** 0.5,
+                "IG_seq_rb": c.get("IG_seq_rb", float("nan")),
+                "IG_seq_rb_se": c.get("IG_seq_rb_se", float("nan")),
                 "KL_seq_rb": c.get("KL_seq_rb", float("nan")),
                 "KL_seq_rb_se": c.get("KL_seq_rb_se", float("nan")),
                 # NaN (via .get's default) whenever the run had classify_fn=None -- the
@@ -84,12 +82,13 @@ def build_sampled_comparison(per_config: pd.DataFrame) -> pd.DataFrame:
 
 
 def aggregate_sampled(
-    per_config: pd.DataFrame, dataset_key: Optional[str], compute_bertscore: bool, n_ece_bins: int, ece_bin_strategy: str
+    per_config: pd.DataFrame, benchmark: Callable[[pd.DataFrame], dict], n_ece_bins: int, ece_bin_strategy: str
 ) -> tuple[pd.DataFrame, dict[str, pd.DataFrame], dict[str, float], list[str]]:
     """
-    Dataset-level sampled summary: one row per kv_caching config (`full`, then each
-    compressed ratio), carrying the benchmark's own metric(s), the mean primary score across
-    tasks, the ECE, and mean/std of entropy/confidence across tasks.
+    Dataset-level sampled summary: one row per config (`full`, then each
+    compressed ratio), carrying the score source's dataset-level metric(s) (`benchmark`, e.g.
+    `scores.TurnMatchScores.benchmark`), the mean primary score across tasks, the ECE, and
+    mean/std of entropy/confidence across tasks.
 
     `accuracy` is the plain mean of `primary_score` over tasks, and the ECE bins compare
     confidence against that same continuous score -- no thresholding into correct/incorrect
@@ -111,19 +110,17 @@ def aggregate_sampled(
 
         # The benchmark scorer already aggregates over the group's tasks, so this is one
         # number per metric per config -- stored as `{metric}_mean` for the plot's sake.
-        benchmark = benchmark_metrics_aggregate(group, dataset_key, compute_bertscore)
-        metric_columns.update(benchmark.keys())
+        metrics = benchmark(group)
+        metric_columns.update(metrics.keys())
 
         row = {
-            "regime": "sampled",
             "config_label": label,
-            "kv_caching": group["kv_caching"].iloc[0],
             "ratio": group["ratio"].iloc[0],
             "n_tasks": len(group),
             "accuracy": group["primary_score"].mean(),
             "ece": ece,
         }
-        for metric, value in benchmark.items():
+        for metric, value in metrics.items():
             row[f"{metric}_mean"] = value
         # KL_seq/KL_cat are absent from records written before they existed (or when
         # classify_fn was None), and are all-NaN for the `full` config (KL against itself is

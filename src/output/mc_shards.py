@@ -2,12 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-Sharded runs: merge the per-task outputs of several results dirs, and pool Monte Carlo
-sub-batches back into one estimate per config.
+Monte Carlo sub-batches: their sizes and seeds, and pooling their draws back into one estimate
+per config. Merging the sub-batch run directories themselves is `RunDir.merge_shards`.
 """
 
 import logging
-import shutil
 from pathlib import Path
 from typing import Optional
 
@@ -16,81 +15,25 @@ import pandas as pd
 import torch
 
 from calibration import sequence_confidence
-from convergence import CONVERGENCE_COLUMNS, convergence_table, default_convergence_grid
+from convergence import CONVERGENCE_COLUMNS, convergence_table2, default_convergence_grid
 from entropy_metrics import SequenceEntropyEstimate, mean_estimate
+from sampled_metrics import with_information_gain
 
 logger = logging.getLogger(__name__)
-
-
-def merge_shard_outputs(
-    shard_dirs: list[Path], out_dir: Path, grid: Optional[list[int]] = None, is_mc_nested: bool = True
-) -> None:
-    """
-    Combine the per-task outputs of several results dirs -- one per SLURM array job, each run
-    with `aggregate=False` -- into `out_dir`: `records.csv`, `convergence.csv` and
-    `categories.csv` are concatenated, `draws/*.parquet` copied over. The CSVs are rewritten,
-    not appended to, so merging again after more shards finish is safe. Shards that never
-    wrote a `records.csv` (crashed or still running) are skipped with a warning.
-
-    Two kinds of split land on the same task:
-        - ratio shards (`--compression_ratios "[r]"`) each re-run `full`, so the `full` rows
-        and draws of a task appear once per shard; the last one is kept.
-        - MC shards (`--n_mc_shards S --mc_shard k`) each hold 1/S of the draws of every config;
-        their draws files are stacked and `combine_mc_shards` recomputes each task's estimates
-        and convergence trace from the whole pool (`grid`, default powers of two up to it;
-        disjoint blocks of it with `is_mc_nested=False`).
-    """
-    assert shard_dirs, "--merge_from matched no directories"
-    assert out_dir.resolve() not in {d.resolve() for d in shard_dirs}, "--output_dir must not be one of the shards"
-    done = [d for d in shard_dirs if (d / "records.csv").exists()]
-    for d in sorted(set(shard_dirs) - set(done)):
-        logger.warning(f"merge: {d} has no records.csv, skipping")
-
-    def read_all(name: str) -> pd.DataFrame:
-        frames = [pd.read_csv(d / name, dtype={"task_id": str}, keep_default_na=False, na_values=[""])
-                  for d in done if (d / name).exists()]
-        return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
-
-    records = read_all("records.csv")
-    keys = ["task_id", "config_label"] + [c for c in ("span", "mc_shard") if c in records.columns]
-    n_before = len(records)
-    records = records.drop_duplicates(subset=keys, keep="last")
-    if len(records) < n_before:
-        logger.info(f"merge: dropped {n_before - len(records)} repeated {tuple(keys)} row(s) (a ratio split re-runs `full` per shard)")
-    convergence, categories = read_all("convergence.csv"), read_all("categories.csv")
-
-    # Draws are one file per task in every shard, so ratio and MC shards of one task collide on
-    # the name: stack them instead of copying. MC shards number their draws globally, so a
-    # (config, metric, draw) seen twice is a repeated `full` from a ratio split.
-    draws_by_name: dict[str, list[Path]] = {}
-    for d in done:
-        for src in sorted((d / "draws").glob("*.parquet")):
-            draws_by_name.setdefault(src.name, []).append(src)
-    if draws_by_name:
-        (out_dir / "draws").mkdir(parents=True, exist_ok=True)
-    for name, sources in draws_by_name.items():
-        if len(sources) == 1:
-            shutil.copy2(sources[0], out_dir / "draws" / name)
-            continue
-        draws = pd.concat([pd.read_parquet(src) for src in sources], ignore_index=True)
-        # Agent turns carry one copy of every draw per span; those are not repeats.
-        span = ["span"] if "span" in draws.columns else []
-        draws = draws.drop_duplicates(subset=["task_id", "config_label", *span, "metric", "draw"], keep="last")
-        draws.sort_values(["config_label", *span, "metric", "draw"]).to_parquet(out_dir / "draws" / name, index=False)
-
-    if "mc_shard" in records.columns:
-        records, convergence = combine_mc_shards(records, convergence, out_dir / "draws", grid, is_mc_nested)
-    records.to_csv(out_dir / "records.csv", index=False)
-    for name, frame in (("convergence.csv", convergence), ("categories.csv", categories)):
-        if not frame.empty:
-            frame.to_csv(out_dir / name, index=False)
-    logger.info(f"merge: combined {len(done)}/{len(shard_dirs)} shard(s) into {out_dir}")
 
 
 def mc_shard_seed(seed: int, mc_shard: int) -> int:
     """Seed of MC sub-batch `mc_shard`: derived from (seed, mc_shard) jointly, so sub-batches are
     independent streams and none of them coincides with another run's `--seed`."""
     return int(np.random.SeedSequence([seed, mc_shard]).generate_state(1, np.uint64)[0])
+
+
+def mc_trial_seed(seed: int, mc_shard: int, mc_trial: int) -> int:
+    """Seed of MC sub-batch `mc_shard` of repeated trial `mc_trial` > 0: derived from all three
+    jointly, so no trial's stream coincides with another trial's or with trial 0's
+    (`mc_shard_seed`, which trial 0 keeps so that runs made before trials existed are trial 0)."""
+    assert mc_trial > 0, "trial 0 is seeded by mc_shard_seed (or --seed), as before trials existed"
+    return int(np.random.SeedSequence([seed, mc_shard, mc_trial]).generate_state(1, np.uint64)[0])
 
 
 def mc_shard_sizes(n_mc_samples: int, n_mc_shards: int) -> list[int]:
@@ -104,7 +47,7 @@ def mc_shard_sizes(n_mc_samples: int, n_mc_shards: int) -> list[int]:
 
 def combine_mc_shards(
     records: pd.DataFrame, convergence: pd.DataFrame, draws_dir: Path, grid: Optional[list[int]],
-    is_mc_nested: bool = True,
+    is_mc_nested: bool = True, n_trials: int = 1,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Collapse the MC sub-batches of every task into one row per (task, config), as if all draws
@@ -120,20 +63,33 @@ def combine_mc_shards(
     `span` column, so each span is pooled on its own from its own per-draw terms. Only the
     sequence metrics are pooled: `H_cat`/`KL_cat` stay sub-batch 0's, which is why
     `run_experiment` refuses `--category_model` with `--n_mc_shards`.
+
+    With repeated trials (`n_trials` > 1, disjoint traces only) every (trial, sub-batch) is a row
+    of its own; trial t's draws are numbered from t * sum(grid). The headline estimates pool every
+    draw of every complete trial, and the convergence trace is `convergence_table2` over those
+    trials. Rows from before trials existed carry no `mc_trial` and are trial 0.
     """
+    split_columns = [c for c in ("mc_shard", "n_mc_shards", "mc_trial", "n_mc_trials") if c in records.columns]
+    records = records.assign(mc_trial=records["mc_trial"].fillna(0) if "mc_trial" in records.columns else 0)
+    if n_trials > 1:
+        assert not is_mc_nested and grid is not None, "repeated trials need a disjoint grid"
+    trial_size = sum(grid) if n_trials > 1 else None
     sharded = records["mc_shard"].notna()
     with_span = "span" in records.columns
     keys = ["task_id", "config_label", *(["span"] if with_span else [])]
-    out_rows, out_convergence = [records[~sharded].drop(columns=["mc_shard", "n_mc_shards"])], []
+    out_rows, out_convergence = [records[~sharded].drop(columns=split_columns + ["mc_trial"], errors="ignore")], []
     for key, group in records[sharded].groupby(keys, sort=False):
         task_id, config_label = key[0], key[1]
         span = key[2] if with_span else None
         label = f"{config_label}" + (f" span={span}" if with_span else "")
-        group = group.sort_values("mc_shard")
+        group = group.sort_values(["mc_trial", "mc_shard"])
         n_shards = int(group["n_mc_shards"].iloc[0])
-        missing = sorted(set(range(n_shards)) - set(group["mc_shard"].astype(int)))
+        present = set(zip(group["mc_trial"].astype(int), group["mc_shard"].astype(int)))
+        missing = sorted({(t, k) for t in range(n_trials) for k in range(n_shards)} - present)
         if missing:
-            logger.warning(f"merge: task {task_id} {label} is missing MC shard(s) {missing}; pooling the rest")
+            logger.warning(f"merge: task {task_id} {label} is missing (trial, MC shard) {missing}; pooling the rest")
+        # Only trials with every sub-batch can be cut into whole trials.
+        complete = [t for t in range(n_trials) if all((t, k) in present for k in range(n_shards))]
         draws = pd.read_parquet(draws_dir / f"task_{task_id}.parquet")
         draws = draws[draws["config_label"] == config_label]
         if with_span:
@@ -142,10 +98,16 @@ def combine_mc_shards(
                 "every span's per-draw terms are saved"
             )
             draws = draws[draws["span"] == span]
+        if n_trials > 1:
+            draws = draws[(draws["draw"] // trial_size).isin(complete)]
+            group = group[group["mc_trial"].astype(int).isin(complete)]
+            if group.empty:
+                logger.warning(f"merge: task {task_id} {label} has no complete trial; left out")
+                continue
         draws = draws.sort_values("draw")
         terms = {metric: torch.tensor(d["value"].to_numpy()) for metric, d in draws.groupby("metric")}
 
-        row = group.iloc[0].drop(["mc_shard", "n_mc_shards"]).copy()
+        row = group.iloc[0].drop(split_columns + ["mc_trial"], errors="ignore").copy()
         row["n_mc_samples"] = int(group["n_mc_samples"].sum())
         row["mean_length"] = float((group["mean_length"] * group["n_mc_samples"]).sum() / row["n_mc_samples"])
         for metric, (value_column, se_column) in {
@@ -167,18 +129,24 @@ def combine_mc_shards(
         out_rows.append(row.to_frame().T)
 
         ids = {
-            "task_id": task_id, "kv_caching": row["kv_caching"], "ratio": row["ratio"], "config_label": config_label,
+            "task_id": task_id, "ratio": row["ratio"], "config_label": config_label,
             **({"span": span} if with_span else {}),
         }
         for metric, x in terms.items():
-            table = convergence_table(
-                x, grid if grid is not None else default_convergence_grid(x.numel()), is_mc_nested
-            )
+            if n_trials > 1:
+                table = convergence_table2(x, trial_size, grid, is_mc_nested, n_trials=x.numel() // trial_size)
+            else:
+                table = convergence_table2(
+                    x, x.numel(), grid if grid is not None else default_convergence_grid(x.numel(), is_mc_nested),
+                    is_mc_nested,
+                )
             if not table.empty:
                 out_convergence.append(table.assign(**ids, metric=metric)[[*ids, "metric", *CONVERGENCE_COLUMNS]])
 
-    combined = pd.concat(out_rows, ignore_index=True).astype({"task_id": str})
-    # The sub-batches' own traces stop at N_max = their share of the draws; replace them.
+    # IG pairs each config with `full`; the sub-batches' values were computed from their own
+    # shares, so recompute it from the pooled estimates.
+    combined = with_information_gain(pd.concat(out_rows, ignore_index=True).astype({"task_id": str}))
+    # The sub-batches' own traces stop at their own share of the draws; replace them.
     sharded_tasks = set(records.loc[sharded, "task_id"])
     if not convergence.empty:
         convergence = convergence[~convergence["task_id"].isin(sharded_tasks)]

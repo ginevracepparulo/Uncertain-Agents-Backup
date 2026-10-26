@@ -109,7 +109,7 @@ Per branch the outputs are the full transcript (`agent.traj.json`), the model lo
 
 **(a) Rollout outcome and action and thought level comparison with the gold reference**: `success`, `exit_status`, `n_steps`, `branch_turn_rejected`, `action_exact_match` / `action_f1`(whitespace-token F1 of the executed commands), `reasoning_f1` (token F1 of the thought).
 
-**(b) Sampled-regime uncertainty** (`--n_mc_samples N`, computed by `entropy_analysis.process_task_sampled`, the same estimators the QA benchmark runs use): for the full-attention cache and for each ratio, draw _N_ continuations _y ~ p(·|x)_ and estimate
+**(b) Sampled-regime uncertainty** (`run_experiment.py --trajectory_path --n_mc_samples N`, computed by `sampled_run.process_task_sampled`, the same estimators the QA benchmark runs use): for the full-attention cache and for each ratio, draw _N_ continuations _y ~ p(·|x)_ and estimate
 
 - `H_seq` — sequence entropy, mean surprisal of the draws in bits/sequence (± `H_seq_se`);
 - `confidence = exp(−H_seq·ln2 / mean_length)` — per-token inverse perplexity in (0, 1];
@@ -199,7 +199,7 @@ writer logs a warning below 4 turns per bin.
 cd Caching && export MSWEA_SILENT_STARTUP=1 MSWEA_CONFIGURED=true
 MODEL=unsloth/Llama-3.2-1B-Instruct
 RUN=results/agent_runs/llama32_1b/prime_task_snapkv
-OUT=results/agent_unroll/llama32_1b/prime_task_snapkv
+OUT=results/agent_unroll/llama32_1b/prime_task_snapkv/sampled_prefill   # same layout as the cluster runs
 TEST='f=$(find . -name prime.py | head -1) && cd "$(dirname "$f")" && python -c "from prime import is_prime; assert is_prime(7) and not is_prime(8)"'
 
 # 1. record (§4.1; ~12 min on an M-series Mac)
@@ -209,12 +209,19 @@ mkdir -p $RUN/workdir && PYTHONPATH=src .venv/bin/mini -y --exit-immediately -c 
   -c model.log_path=$RUN/agent_log.jsonl -c environment.cwd=$RUN/workdir -c agent.step_limit=8 \
   -t "write a python file prime.py with a function is_prime(n)" -o $RUN/agent.traj.json
 
-# 2+3. branch, unroll, sampled entropy(§4.2–4.3; resumable)
+# 2. branch and unroll (§4.2; resumable)
 .venv/bin/python src/agent/agent_unroll.py --trajectory_path $RUN/agent_log.jsonl \
   -c default.yaml -c mini_textbased.yaml -c model.model_class=mini_swe_agent_model.KVPressLocalModel \
   -c model.model_name=$MODEL -c model.press_name=snapkv -c model.max_new_tokens=512 \
-  --compression_ratios "[0.0, 0.25, 0.85]" --step_limit 3 --test_command "$TEST" \
-  --n_mc_samples 16 --mc_batch_size 16 --entropy_max_new_tokens 256 -o $OUT
+  --compression_ratios "[0.0, 0.25, 0.85]" --step_limit 3 --test_command "$TEST" -o $OUT
+
+# 3. sampled entropy of the same turns into $OUT/entropy (§4.3; resumable), then pair it with
+# the rollouts. $OUT ends in sampled_prefill/, so run_experiment.py keeps the dir name as given.
+.venv/bin/python src/run_experiment.py --model $MODEL --press_name snapkv --teacher_forcing False \
+  --trajectory_path $RUN/agent_log.jsonl --n_samples 1000 --compression_ratios "[0.0, 0.25, 0.85]" \
+  --n_mc_samples 16 --mc_batch_size 16 --max_new_tokens 256 --ece_metric action_f1 \
+  --output_dir $OUT/entropy
+.venv/bin/python src/agent/calibrate_against_rollouts.py --base_dir $OUT
 
 # 3c+4. retention and the viewer
 .venv/bin/python src/UI/agent_unroll_retention.py -o $OUT

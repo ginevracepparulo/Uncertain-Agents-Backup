@@ -23,8 +23,7 @@ from run_dir import RunDir, config_label
 def sampled_rows(task_id, ratios=(0.0, 0.5), span=None, value=1.0):
     rows = []
     for r in ratios:
-        row = {"regime": "sampled", "task_id": str(task_id), "kv_caching": "full" if r == 0.0 else "compressed",
-               "ratio": float("nan") if r == 0.0 else r, "config_label": config_label(r), "H_seq": value,
+        row = {"task_id": str(task_id), "ratio": r, "config_label": config_label(r), "H_seq": value,
                "gold": "N/A", "predicted_answer": "None"}
         rows.append(row if span is None else {**row, "span": span})
     return pd.DataFrame(rows)
@@ -33,7 +32,7 @@ def sampled_rows(task_id, ratios=(0.0, 0.5), span=None, value=1.0):
 def draws(task_id, labels=("full", "compressed@0.5"), n=4, offset=0, span=None):
     frames = []
     for label in labels:
-        ids = {"task_id": str(task_id), "kv_caching": "x", "ratio": 0.5, "config_label": label}
+        ids = {"task_id": str(task_id), "ratio": 0.5, "config_label": label}
         if span is not None:
             ids["span"] = span
         frame = draws_table(torch.arange(n, dtype=torch.float64), {**ids, "metric": "H_seq"})
@@ -115,13 +114,13 @@ def test_empty_store_reads_empty(tmp_path):
 
 def test_teacher_forced_keys_on_position_not_span(tmp_path):
     run = RunDir.create(tmp_path, "teacher_forced", True, {})
-    rows = pd.DataFrame({"task_id": "0", "ratio": 0.5, "position": [0, 1, 2], "span": ["reasoning", "action", "action"],
-                         "h_full": [1.0, 2.0, 3.0]})
+    rows = pd.DataFrame({"task_id": "0", "config_label": "compressed@0.5", "ratio": 0.5, "position": [0, 1, 2],
+                         "span": ["reasoning", "action", "action"], "h": [1.0, 2.0, 3.0]})
     run.append_task("0", rows)
-    run.append_task("0", rows.assign(h_full=[4.0, 5.0, 6.0]))
+    run.append_task("0", rows.assign(h=[4.0, 5.0, 6.0]))
     records = run.records()
     assert records["position"].tolist() == [0, 1, 2]
-    assert records["h_full"].tolist() == [4.0, 5.0, 6.0]
+    assert records["h"].tolist() == [4.0, 5.0, 6.0]
 
 
 # ---- the span rule ---------------------------------------------------------------------------
@@ -195,7 +194,7 @@ def test_merge_refuses_mixed_runs(tmp_path):
 
 
 SPANS = ("all", "reasoning", "action")
-IDS = {"task_id": "0", "kv_caching": "compressed", "ratio": 0.5, "config_label": "compressed@0.5"}
+IDS = {"task_id": "0", "ratio": 0.5, "config_label": "compressed@0.5"}
 
 
 @pytest.mark.parametrize("n_shards", [2, 3])
@@ -233,4 +232,4 @@ def test_merge_mc_shards_pools_each_span(tmp_path, n_shards):
     assert len(merged.draws()) == 64 * len(SPANS)
     convergence = merged.convergence()
     assert sorted(convergence["span"].unique()) == sorted(SPANS)
-    assert (convergence["N_max"] == 64).all()
+    assert (convergence["trial_size"] == 64).all()

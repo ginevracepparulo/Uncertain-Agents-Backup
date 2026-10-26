@@ -9,8 +9,8 @@ directory, store, records, scorer inputs).
 The store is what a run accumulates task by task and everything else is rebuilt from:
 
     config.json            how the run was produced, plus its regime and whether it is agentic
-    records.csv            one row per (task, config[, span]) (sampled) or per (task, ratio,
-                           position) (teacher-forced)
+    records.csv            one row per (task, config[, span]) (sampled) or per (task, config,
+                           position) (teacher-forced); a config is `config_label` + `ratio`
     convergence.csv        per-task convergence traces (sampled)
     categories.csv         per-draw action categories (sampled, agentic, with a classifier)
     draws/task_<id>.parquet  per-draw terms of every metric (sampled)
@@ -49,6 +49,16 @@ SCORER_INPUTS = "scorer_inputs.jsonl"
 def config_label(ratio: float) -> str:
     """The label of the config at compression `ratio`: `full` for 0.0, else `compressed@{ratio}`."""
     return "full" if ratio == 0.0 else f"compressed@{ratio}"
+
+
+def context_lengths(rows: pd.DataFrame) -> pd.Series:
+    """task_id -> the task's prompt length: the `full` config's cache length, since nothing is
+    evicted under full attention (a compressed row's `cache_seq_length` is what survived). Works
+    on any frame with the row identity and `cache_seq_length`, either regime."""
+    full = rows[rows["config_label"] == "full"]
+    # groupby().first() rather than set_index(): a frame holding a task twice (a span per row, or
+    # positions in teacher-forced records) must still map each task to one length.
+    return full.groupby("task_id")["cache_seq_length"].first()
 
 
 def git_commit() -> Optional[str]:
@@ -148,6 +158,13 @@ class RunDir:
         )
         return cls(path, config)
 
+    @classmethod
+    def find(cls, root) -> list["RunDir"]:
+        """Every run directory at or under `root` that holds records, sorted by path. MC
+        sub-batch directories (`mc_shards/mc*`) are runs of their own and are included."""
+        root = Path(root)
+        return [cls.open(p.parent) for p in sorted(root.rglob(RECORDS)) if (p.parent / CONFIG).exists()]
+
     # ---- write side -----------------------------------------------------------------------
 
     def append_task(
@@ -189,16 +206,16 @@ class RunDir:
 
     def record_keys(self, frame: pd.DataFrame) -> list[str]:
         """
-        What identifies one record. Teacher-forced: (task, ratio, position); a span there is a
+        What identifies one record. Teacher-forced: (task, config, position); a span there is a
         per-position label, not part of the key. Sampled: (task, config), plus the span for
         agentic runs, where one (task, config) has an `all` row and one per span, and the MC
         sub-batch for a run that has not been merged yet.
         """
         if self.regime == "teacher_forced":
-            return ["task_id", "ratio", "position"]
-        return ["task_id", "config_label"] + (["span"] if self.agentic else []) + (
-            ["mc_shard"] if "mc_shard" in frame.columns else []
-        )
+            return ["task_id", "config_label", "position"]
+        return ["task_id", "config_label"] + (["span"] if self.agentic else []) + [
+            c for c in ("mc_trial", "mc_shard") if c in frame.columns
+        ]
 
     def records(self) -> pd.DataFrame:
         frame = read_csv(self.path / RECORDS)
@@ -252,7 +269,9 @@ class RunDir:
 
     # ---- merging shards -------------------------------------------------------------------
 
-    def merge_shards(self, shards: list["RunDir"], grid: Optional[list[int]], is_mc_nested: bool = True) -> None:
+    def merge_shards(
+        self, shards: list["RunDir"], grid: Optional[list[int]], is_mc_nested: bool = True, n_trials: int = 1,
+    ) -> None:
         """
         Combine the stores of shard runs into this one, replacing what it held: `records.csv`,
         `convergence.csv`, `categories.csv` and `scorer_inputs.jsonl` are concatenated and the
@@ -285,6 +304,9 @@ class RunDir:
             return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
         records = stack([read_csv(s.path / RECORDS) for s in done])
+        if "mc_shard" in records.columns:
+            # Sub-batches written before repeated trials existed are trial 0.
+            records["mc_trial"] = records["mc_trial"].fillna(0) if "mc_trial" in records.columns else 0
         records = last_write_wins(records, self.record_keys(records), f"merged {RECORDS}")
         convergence = stack([read_csv(s.path / CONVERGENCE) for s in done])
         categories = stack([read_csv(s.path / CATEGORIES) for s in done])
@@ -315,7 +337,7 @@ class RunDir:
             draws.sort_values(["config_label", *span, "metric", "draw"]).to_parquet(draws_dir / name, index=False)
 
         if "mc_shard" in records.columns:
-            records, convergence = combine_mc_shards(records, convergence, draws_dir, grid, is_mc_nested)
+            records, convergence = combine_mc_shards(records, convergence, draws_dir, grid, is_mc_nested, n_trials)
 
         for name, frame in ((RECORDS, records), (CONVERGENCE, convergence), (CATEGORIES, categories)):
             path = self.path / name

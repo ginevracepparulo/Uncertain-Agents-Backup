@@ -14,8 +14,8 @@ Two pieces, used together by `sampled_run.process_task_sampled`:
   failed to foresee, halves the chunk and retries the same rows.
 
 Memory model. Peak memory in a decode pass is dominated by the KV cache: every row keeps its
-own cache, finished rows are masked rather than dropped (`sample_chunk`'s `active`,
-`score_chunk`'s `t < lengths`), so all B caches stay alive until the loop ends, and the cache
+own cache, finished rows are masked rather than dropped (`decoding.sample`'s `active`,
+`decoding.replay`'s `lengths`), so all B caches stay alive until the loop ends, and the cache
 is largest at the last step, T_max = prompt_length + max_new_tokens tokens. Per GPU g, holding
 L_g of the model's decoder layers:
 
@@ -28,14 +28,15 @@ overhead: a fixed reserve (CUDA context, cuBLAS workspaces, fragmentation) plus 
 prefilled caches that stay alive across the pass (`full`'s for the KL sweep and the current
 config's; 2 x prompt_length x s_tok_g). per_row_g is the cost of one more row:
 
-    per_row_g = n_caches x T_max x (s_tok_g + one layer)  +  logits row (if g holds logits)
+    per_row_g = n_caches x T_max x (s_tok_g + one layer)  +  logits (if g holds logits)
 
 `n_caches` is 2 for the Rao-Blackwellized KL pass, which walks the full and compressed caches
 side by side, else 1. The extra layer is `DynamicLayer.update`'s `torch.cat`: appending a token
-briefly holds the old and the new copy of one layer's cache. The logits row is the per-step
-(rows, vocab) block and its float32/float64 working copies; no pass here materialises logits
-for every position (prefill keeps only the last one, `logits_to_keep=1`, and decoding feeds one
-token per step), so it is B x vocab, not B x T x vocab, and in practice negligible.
+briefly holds the old and the new copy of one layer's cache. The logits are one position's
+(rows, vocab) block and its float32/float64 working copies, plus, for a pass that feeds several
+known tokens per forward (`decoding.replay`, `REPLAY_BLOCK` at a time), the bf16 logits of the
+block's other positions in each cache. No pass materialises logits for every position (prefill
+keeps only the last one, `logits_to_keep=1`), so this is B x block x vocab, not B x T x vocab.
 
 T_max is an upper bound twice over: a compressed config's cache starts at its post-eviction
 length, not prompt_length, and the decode loop stops as soon as every row has emitted EOS.
@@ -57,6 +58,10 @@ GIB = 1024**3
 # logits (plus their copy back to the input device), the float32 log-softmax and its exp for
 # sampling, and the float64 log-softmax and entropy/KL intermediates. Rounded up.
 LOGIT_BYTES_PER_ENTRY = 32
+
+# Bytes per (row, vocab entry) of every further position a multi-token forward returns: the
+# bf16 logits only, since the working copies are made one position at a time.
+BLOCK_LOGIT_BYTES_PER_ENTRY = 2
 
 # Batch-1 prefilled caches alive during a decode pass: `full`'s (kept across the ratio sweep
 # for the KL scoring passes) and the current config's.
@@ -142,6 +147,7 @@ def mc_batch_size_for_context(
     max_new_tokens: int,
     max_batch_size: int,
     n_caches: int = 1,
+    logit_positions: int = 1,
     margin: float = 0.7,
     reserve_gib: float = 2.0,
     label: str = "",
@@ -153,6 +159,8 @@ def mc_batch_size_for_context(
         max_new_tokens: decode budget; T_max = prompt_length + max_new_tokens
         max_batch_size: upper clamp on B (the configured `--mc_batch_size`)
         n_caches: KV caches each row holds at once -- 2 for the Rao-Blackwellized KL pass
+        logit_positions: positions whose logits one forward returns -- `decoding.REPLAY_BLOCK`
+            for a replay pass, 1 for sampling
         margin: fraction of each GPU's modelled free memory the caches may use
         reserve_gib: fixed per-GPU overhead outside the model (CUDA context, workspaces,
             fragmentation), part of A_g
@@ -178,7 +186,11 @@ def mc_batch_size_for_context(
         s_tok = n_layers * geometry.layer_bytes_per_token
         # The `torch.cat` transient adds one layer's worth on any GPU that holds cache at all.
         cache_per_row = n_caches * t_max * (s_tok + (geometry.layer_bytes_per_token if n_layers else 0))
-        logits_per_row = geometry.vocab_size * LOGIT_BYTES_PER_ENTRY if device in logit_devices else 0
+        logits_per_row = (
+            geometry.vocab_size
+            * (LOGIT_BYTES_PER_ENTRY + (logit_positions - 1) * n_caches * BLOCK_LOGIT_BYTES_PER_ENTRY)
+            if device in logit_devices else 0
+        )
         per_row = cache_per_row + logits_per_row
 
         total = torch.cuda.get_device_properties(device).total_memory

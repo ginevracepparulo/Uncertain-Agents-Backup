@@ -19,7 +19,7 @@ import pandas as pd
 import pytest
 
 os.environ.setdefault("MSWEA_SILENT_STARTUP", "1")
-from agent.agent_unroll import calibration_frame, run_branch
+from agent.agent_unroll import run_branch
 from dataset.benchmark_tasks import Task
 from dataset.create_agentic_tasks import executed_action, gold_commands, load_agent_branches, load_agent_tasks
 
@@ -144,25 +144,6 @@ def test_tasks_pair_with_branches_under_stride(jsonl_log):
     branches = load_agent_branches(str(jsonl_log))[::2]
     assert [t.task_id for t in tasks] == [b["task_id"] for b in branches] == ["0"]
     assert tasks[0].answer == branches[0]["completion"]
-
-
-def test_calibration_frame_uses_rollout_success():
-    records = pd.DataFrame([
-        {"task_id": t, "config_label": c, "span": s, "gold": f"gold{t}", "confidence": 0.5}
-        for t in ("0", "1", "2") for c in ("full", "compressed@0.5") for s in ("all", "action", "reasoning")
-    ])
-    unroll = pd.DataFrame([
-        {"task_id": "0", "config_label": "full", "success": True},
-        {"task_id": "0", "config_label": "compressed@0.5", "success": False},
-        {"task_id": "1", "config_label": "full", "success": False},
-        {"task_id": "1", "config_label": "compressed@0.5", "success": True},
-    ])  # task 2 has no rollout -> dropped
-    frame = calibration_frame(records, unroll)
-    assert len(frame) == 12 and set(frame["task_id"]) == {"0", "1"}
-    by_key = frame.groupby(["task_id", "config_label"])["primary_score"].agg(["min", "max", "size"])
-    assert by_key.loc[("0", "full")].tolist() == [1.0, 1.0, 3] and by_key.loc[("0", "compressed@0.5")].tolist() == [0.0, 0.0, 3]
-    assert by_key.loc[("1", "full")].tolist() == [0.0, 0.0, 3] and by_key.loc[("1", "compressed@0.5")].tolist() == [1.0, 1.0, 3]
-    assert (frame["error"] == 1.0 - frame["primary_score"]).all() and (frame["completion"] == frame["gold"]).all()
 
 
 def test_branch_table_is_the_short_view():

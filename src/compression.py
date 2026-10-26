@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 # on that folder. Deliberately not the whole registry: the decoding_*/cam_*/merging_* entries
 # are already DecodingPress-shaped and would be double-wrapped, observed_attention needs eager
 # attention with output_attentions=True (`load_model_and_tokenizer` sets neither), and kvzip
-# compresses on context-manager exit, so the decode_per_token loop would score an uncompressed
+# compresses on context-manager exit, so a token-by-token replay would score an uncompressed
 # cache. Constructors rather than instances: a press is stateful, and every build needs fresh ones.
 PRESS_CONSTRUCTORS: dict[str, Callable[[], BasePress]] = {
     "streaming_llm": lambda: StreamingLLMPress(),
@@ -76,6 +76,32 @@ class CompressionPress:
 
     press: BasePress
     decode_time_eviction: bool
+
+
+def evicts_while_decoding(press: Optional[BasePress]) -> bool:
+    """Whether `press` also prunes the cache while tokens are decoded (a `DecodingPress`, alone
+    or inside a `PrefillDecodingPress`), not only once after the prompt. Such a press must see
+    decoded tokens one at a time for its evictions to reach the predictions after them."""
+    return isinstance(press, (DecodingPress, PrefillDecodingPress))
+
+
+# Presses that evict one contiguous middle span of the prompt, keeping a sink at its start and a
+# recent window at its end; the others evict scattered positions.
+CONTIGUOUS_PRESSES = ("streaming_llm",)
+
+
+def cache_layout(press_name: str, prompt_length: int, kept: int, n_sink: int) -> Optional[tuple[int, int, int]]:
+    """
+    Where a press's prefill eviction left the prompt: (sink, evicted, recent) token counts that
+    add up to `prompt_length`, for a press in `CONTIGUOUS_PRESSES` (StreamingLLM keeps the first
+    `n_sink` tokens and the most recent ones, evicting the middle); None for a press that evicts
+    scattered positions, whose cache has no such layout. `kept` is the cache length after prefill.
+    """
+    if press_name not in CONTIGUOUS_PRESSES:
+        return None
+    sink = min(n_sink, prompt_length)
+    evicted = prompt_length - kept
+    return sink, evicted, prompt_length - sink - evicted
 
 
 def load_model_and_tokenizer(model_name: str, device: Optional[str] = None):
