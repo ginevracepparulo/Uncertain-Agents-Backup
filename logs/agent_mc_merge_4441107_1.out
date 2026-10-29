@@ -1,0 +1,62 @@
+task 1: merge run=lite_4039128 shard=1 n_mc=256
+=== instance astropy__astropy-13033 ===
+/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fuzzywuzzy/fuzz.py:11: UserWarning: Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning
+  warnings.warn('Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning')
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+2026-10-26 11:20:24,032 - INFO - Writing results to results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_1/astropy__astropy-13033/snapkv/sampled_prefill/entropy
+2026-10-26 11:20:24,066 - INFO - Loaded 10 agent turn(s) from results/agent_runs/qwen3_32b/lite_4039128/shard_1/astropy__astropy-13033/agent_log.jsonl (max_new_tokens=6465)
+2026-10-26 11:20:24,066 - INFO - Loaded 2 task(s)
+2026-10-26 11:20:25,710 - INFO - merge: pooled the MC shards of 2 task(s)
+2026-10-26 11:20:25,725 - INFO - merge: combined 16/16 shard(s) into results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_1/astropy__astropy-13033/snapkv/sampled_prefill/entropy
+2026-10-26 11:20:25,728 - INFO - Resuming: 2 task(s) already stored, 0 remaining
+2026-10-26 11:20:25,734 - INFO - --- action tokens only (2 task(s)) ---
+2026-10-26 11:20:28,893 - INFO - Sampled summary (action, scored by action_f1):
+   config_label  n_tasks  accuracy      ece  H_seq_mean  confidence_mean  action_exact_match_mean  action_f1_mean  reasoning_exact_match_mean  reasoning_f1_mean
+           full        2  0.431884 0.383288   12.854313         0.815172                      0.0        0.431884                         0.0           0.554870
+compressed@0.25        2  0.537940 0.246533   13.681632         0.784474                      0.0        0.537940                         0.0           0.564417
+compressed@0.95        2  0.000000 0.785738    4.900793         0.785738                      0.0        0.000000                         0.0           0.230056
+2026-10-26 11:20:28,897 - INFO - Sampled distortion vs full attention (bits/sequence):
+      IG_seq         KL_seq         KL_seq_se       
+        mean    std    mean     std      mean    std
+ratio                                               
+0.25   0.827  2.738   1.010   0.806     0.237  0.242
+0.95  -7.954  2.421  50.729  56.216     1.672  1.072
+2026-10-26 11:20:28,897 - WARNING - ECE is being estimated from 2 tasks across 5 bins (~0.4 tasks/bin). Treat it as illustrative only -- a trustworthy reliability diagram needs on the order of 100-200 tasks.
+2026-10-26 11:20:33,094 - INFO - Saved per_config.csv, comparison.csv, summary.csv and plots to results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_1/astropy__astropy-13033/snapkv/sampled_prefill/entropy/action
+2026-10-26 11:20:33,095 - INFO - --- reasoning tokens only (2 task(s)) ---
+2026-10-26 11:20:36,195 - INFO - Sampled summary (reasoning, scored by reasoning_f1):
+   config_label  n_tasks  accuracy      ece  H_seq_mean  confidence_mean  action_exact_match_mean  action_f1_mean  reasoning_exact_match_mean  reasoning_f1_mean
+           full        2  0.554870 0.133370  624.136621         0.642295                      0.0        0.431884                         0.0           0.554870
+compressed@0.25        2  0.564417 0.143112  740.550917         0.633184                      0.0        0.537940                         0.0           0.564417
+compressed@0.95        2  0.230056 0.330950 1929.638833         0.561005                      0.0        0.000000                         0.0           0.230056
+2026-10-26 11:20:36,198 - INFO - Sampled distortion vs full attention (bits/sequence):
+         IG_seq             KL_seq          KL_seq_se       
+           mean       std     mean      std      mean    std
+ratio                                                       
+0.25    116.414   168.405   80.614  111.563     1.826  2.372
+0.95   1305.502  1228.050  521.121  293.400     7.570  2.679
+2026-10-26 11:20:36,199 - WARNING - ECE is being estimated from 2 tasks across 5 bins (~0.4 tasks/bin). Treat it as illustrative only -- a trustworthy reliability diagram needs on the order of 100-200 tasks.
+2026-10-26 11:20:40,394 - INFO - Saved per_config.csv, comparison.csv, summary.csv and plots to results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_1/astropy__astropy-13033/snapkv/sampled_prefill/entropy/reasoning
+2026-10-26 11:20:43,314 - INFO - Sampled summary (all, scored by action_f1):
+   config_label  n_tasks  accuracy      ece  H_seq_mean  confidence_mean  action_exact_match_mean  action_f1_mean  reasoning_exact_match_mean  reasoning_f1_mean
+           full        2  0.431884 0.229797  636.990276         0.661681                      0.0        0.431884                         0.0           0.554870
+compressed@0.25        2  0.537940 0.227656  754.231810         0.651611                      0.0        0.537940                         0.0           0.564417
+compressed@0.95        2  0.000000 0.562718 1934.533011         0.562718                      0.0        0.000000                         0.0           0.230056
+2026-10-26 11:20:43,317 - INFO - Sampled distortion vs full attention (bits/sequence):
+         IG_seq             KL_seq          KL_seq_se       
+           mean       std     mean      std      mean    std
+ratio                                                       
+0.25    117.242   171.144   81.625  112.370     1.831  2.364
+0.95   1297.543  1230.463  571.851  237.185     7.479  2.680
+2026-10-26 11:20:43,317 - WARNING - ECE is being estimated from 2 tasks across 5 bins (~0.4 tasks/bin). Treat it as illustrative only -- a trustworthy reliability diagram needs on the order of 100-200 tasks.
+2026-10-26 11:20:47,745 - INFO - Saved per_config.csv, comparison.csv, summary.csv and plots to results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_1/astropy__astropy-13033/snapkv/sampled_prefill/entropy
+Traceback (most recent call last):
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/agent/calibrate_against_rollouts.py", line 36, in <module>
+    from output.scores import RolloutScores  # noqa: E402
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/output/scores.py", line 29, in <module>
+    from dataset.benchmark_tasks import PRIMARY_METRIC, benchmark_metrics_aggregate, benchmark_score_per_example
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/dataset/benchmark_tasks.py", line 19, in <module>
+    from evaluate_registry import DATASET_REGISTRY, SCORER_REGISTRY
+ModuleNotFoundError: No module named 'evaluate_registry'

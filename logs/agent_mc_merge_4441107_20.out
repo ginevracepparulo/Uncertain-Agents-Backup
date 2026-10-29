@@ -1,0 +1,62 @@
+task 20: merge run=lite_4039128 shard=20 n_mc=256
+=== instance django__django-10914 ===
+/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/venvs/entropy/lib/python3.13/site-packages/fuzzywuzzy/fuzz.py:11: UserWarning: Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning
+  warnings.warn('Using slow pure-python SequenceMatcher. Install python-Levenshtein to remove this warning')
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+KVzipPress requires multiple forward passes for chunked context reconstruction, resulting in a computational overhead of 2–3 times the initial prefilling cost. This significantly increases the overall prefilling time compared to other compression methods, which is inherent to the KVzip algorithm design.
+2026-10-26 11:22:06,615 - INFO - Writing results to results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_20/django__django-10914/snapkv/sampled_prefill/entropy
+2026-10-26 11:22:06,630 - INFO - Loaded 4 agent turn(s) from results/agent_runs/qwen3_32b/lite_4039128/shard_20/django__django-10914/agent_log.jsonl (max_new_tokens=921)
+2026-10-26 11:22:06,630 - INFO - Loaded 1 task(s)
+2026-10-26 11:22:07,842 - INFO - merge: pooled the MC shards of 1 task(s)
+2026-10-26 11:22:07,851 - INFO - merge: combined 16/16 shard(s) into results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_20/django__django-10914/snapkv/sampled_prefill/entropy
+2026-10-26 11:22:07,852 - INFO - Resuming: 1 task(s) already stored, 0 remaining
+2026-10-26 11:22:07,857 - INFO - --- action tokens only (1 task(s)) ---
+2026-10-26 11:22:09,995 - INFO - Sampled summary (action, scored by action_f1):
+   config_label  n_tasks  accuracy      ece  H_seq_mean  confidence_mean  action_exact_match_mean  action_f1_mean  reasoning_exact_match_mean  reasoning_f1_mean
+           full        1      0.75 0.054408    4.751865         0.804408                      0.0            0.75                         0.0           0.661140
+compressed@0.25        1      0.00 0.805846    5.535572         0.805846                      0.0            0.00                         0.0           0.352071
+compressed@0.95        1      0.00 0.565995    5.942984         0.565995                      0.0            0.00                         0.0           0.306122
+2026-10-26 11:22:09,998 - INFO - Sampled distortion vs full attention (bits/sequence):
+      IG_seq     KL_seq     KL_seq_se    
+        mean std   mean std      mean std
+ratio                                    
+0.25   0.784 NaN  0.506 NaN     0.130 NaN
+0.95   1.191 NaN  5.825 NaN     0.541 NaN
+2026-10-26 11:22:09,999 - WARNING - ECE is being estimated from 1 tasks across 5 bins (~0.2 tasks/bin). Treat it as illustrative only -- a trustworthy reliability diagram needs on the order of 100-200 tasks.
+2026-10-26 11:22:14,043 - INFO - Saved per_config.csv, comparison.csv, summary.csv and plots to results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_20/django__django-10914/snapkv/sampled_prefill/entropy/action
+2026-10-26 11:22:14,044 - INFO - --- reasoning tokens only (1 task(s)) ---
+2026-10-26 11:22:15,914 - INFO - Sampled summary (reasoning, scored by reasoning_f1):
+   config_label  n_tasks  accuracy      ece  H_seq_mean  confidence_mean  action_exact_match_mean  action_f1_mean  reasoning_exact_match_mean  reasoning_f1_mean
+           full        1  0.661140 0.099724  743.571905         0.561416                      0.0            0.75                         0.0           0.661140
+compressed@0.25        1  0.352071 0.197637 1036.612970         0.549708                      0.0            0.00                         0.0           0.352071
+compressed@0.95        1  0.306122 0.207416 2782.534953         0.513539                      0.0            0.00                         0.0           0.306122
+2026-10-26 11:22:15,917 - INFO - Sampled distortion vs full attention (bits/sequence):
+         IG_seq       KL_seq     KL_seq_se    
+           mean std     mean std      mean std
+ratio                                         
+0.25    293.041 NaN  173.907 NaN     4.325 NaN
+0.95   2038.963 NaN  638.051 NaN     9.082 NaN
+2026-10-26 11:22:15,918 - WARNING - ECE is being estimated from 1 tasks across 5 bins (~0.2 tasks/bin). Treat it as illustrative only -- a trustworthy reliability diagram needs on the order of 100-200 tasks.
+2026-10-26 11:22:20,164 - INFO - Saved per_config.csv, comparison.csv, summary.csv and plots to results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_20/django__django-10914/snapkv/sampled_prefill/entropy/reasoning
+2026-10-26 11:22:22,090 - INFO - Sampled summary (all, scored by action_f1):
+   config_label  n_tasks  accuracy      ece  H_seq_mean  confidence_mean  action_exact_match_mean  action_f1_mean  reasoning_exact_match_mean  reasoning_f1_mean
+           full        1      0.75 0.185208  748.323230         0.564792                      0.0            0.75                         0.0           0.661140
+compressed@0.25        1      0.00 0.552784 1042.147327         0.552784                      0.0            0.00                         0.0           0.352071
+compressed@0.95        1      0.00 0.513665 2788.468288         0.513665                      0.0            0.00                         0.0           0.306122
+2026-10-26 11:22:22,093 - INFO - Sampled distortion vs full attention (bits/sequence):
+         IG_seq       KL_seq     KL_seq_se    
+           mean std     mean std      mean std
+ratio                                         
+0.25    293.824 NaN  174.414 NaN     4.318 NaN
+0.95   2040.145 NaN  643.877 NaN     9.036 NaN
+2026-10-26 11:22:22,093 - WARNING - ECE is being estimated from 1 tasks across 5 bins (~0.2 tasks/bin). Treat it as illustrative only -- a trustworthy reliability diagram needs on the order of 100-200 tasks.
+2026-10-26 11:22:26,129 - INFO - Saved per_config.csv, comparison.csv, summary.csv and plots to results/entropy_analysis/qwen3_32b/agent/lite_4039128/shard_20/django__django-10914/snapkv/sampled_prefill/entropy
+Traceback (most recent call last):
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/agent/calibrate_against_rollouts.py", line 36, in <module>
+    from output.scores import RolloutScores  # noqa: E402
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/output/scores.py", line 29, in <module>
+    from dataset.benchmark_tasks import PRIMARY_METRIC, benchmark_metrics_aggregate, benchmark_score_per_example
+  File "/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/src/dataset/benchmark_tasks.py", line 19, in <module>
+    from evaluate_registry import DATASET_REGISTRY, SCORER_REGISTRY
+ModuleNotFoundError: No module named 'evaluate_registry'

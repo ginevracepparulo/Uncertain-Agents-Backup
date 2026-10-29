@@ -88,3 +88,5 @@ KVzipPress requires multiple forward passes for chunked context reconstruction, 
 [W1026 08:43:20.103795776 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 861929472 bytes (free: 440270848, total: 102005473280).
 [W1026 08:43:22.526588383 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 864026624 bytes (free: 343801856, total: 102005473280).
 [W1026 08:43:22.768980400 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 864026624 bytes (free: 230555648, total: 102005473280).
+2026-10-26 08:47:31,968 - INFO - task longbench/multi_news example 19 turn - context_len 5955 compressed@0.5 RB-KL scoring: mc batch = 32 (min_g B_g=32, cap=511) | T_max=6487 (prompt 5955 + new 532) s_tok=128 KiB (32 layers x 2 x 8 kv heads x 128 x 2 B) n_caches=2 margin=0.7 | cuda:0: L_g=32 C=95.0 W=15.0 A=3.5 budget=53.6 GiB per_row=1.667 GiB -> B_g=32
+[W1026 08:47:33.080054968 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 1629487104 bytes (free: 845021184, total: 102005473280).

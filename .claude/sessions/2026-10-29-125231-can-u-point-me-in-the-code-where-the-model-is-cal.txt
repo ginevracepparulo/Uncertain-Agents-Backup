@@ -1,0 +1,1384 @@
+❯ <ide_opened_file>The user opened the file /nobackup/proj/disk/large-pml-2025-
+  storage/personal/gicepp/Caching/src/run_dir.py in the IDE. This may or may
+  not be related to the current task.</ide_opened_file>
+
+❯ can u point me in the code where the model is called and show me how the
+  temperature is set? and then point me to where the IT metrics are saved?
+
+  Ran 6 shell commands (ctrl+o to expand)
+
+● There are three places where the model generates tokens, and temperature is
+  handled differently in each.
+
+  Where the model is called and how temperature is set
+
+  1. Token choice for greedy decoding and for the agent: decoding.py:188-210
+  (src/decoding.py#L188-L210)
+  next_token_choice is the only place a temperature is actually applied:
+  if not do_sample:
+      return logits.argmax(dim=-1)          # greedy: temperature ignored
+  logits = logits.float()
+  if temperature is not None:
+      logits = logits / temperature
+  probs = torch.softmax(logits, dim=-1)
+  ... optional top_p ...
+  return torch.multinomial(probs, num_samples=1)
+  decode() (decoding.py:214 (src/decoding.py#L214)) calls it at every step. Its
+  defaults are do_sample=False, temperature=None, which means greedy.
+
+  2. The live agent: mini_swe_agent_model.py:181-184
+  (src/mini_swe_agent_model.py#L181-L184)
+  KVPressLocalModel._generate calls decode(...) with do_sample, temperature and
+  top_p from KVPressLocalModelConfig (mini_swe_agent_model.py:102-104
+  (src/mini_swe_agent_model.py#L102-L104)). The defaults are False and None, so
+  greedy. Your SLURM scripts override them to sampling at T=1.0:
+  - agent_unroll.sh:99-100
+    (slurm/arrays_agent/benchmark/agent_unroll.sh#L99-L100)
+  - agent_run.sh:81-82 (slurm/arrays_agent/benchmark/agent_run.sh#L81-L82)
+
+  They pass -c model.do_sample=true -c model.temperature=1.0.
+
+  3. Monte Carlo draws for the IT metrics: sample() in decoding.py
+  (src/decoding.py)
+  This function has no temperature parameter. It draws straight from the raw
+  softmax, so T=1.0 is hard-coded:
+  log_probs = torch.log_softmax(next_logits.float(), dim=-1)
+  next_token = torch.multinomial(log_probs.exp(), num_samples=1)
+  This is on purpose: the entropy and KL estimators need unbiased draws from
+  p(·|x). The call chain is process_task_sampled → run_sampled_task
+  (sampled_run.py:34 (src/sampled_run.py#L34)) → sample.
+
+  In the same per-config pass, the answer that gets scored against gold is
+  decoded greedily with decode(model, prefilled, press, max_new_tokens,
+  stop_ids) and no sampling arguments (sampled_run.py:386
+  (src/sampled_run.py#L386)).
+
+  The teacher-forced reference is also greedy under full attention
+  (teacher_forced_run.py:34 (src/teacher_forced_run.py#L34)).
+
+  Where the IT metrics are computed and saved
+
+  1. Computed: sampled_config_metrics (sampled_metrics.py:186
+     (src/sampled_metrics.py#L186)) builds the per-(task, config) rows: entropy,
+     KL and the rest. with_information_gain (sampled_metrics.py:50
+     (src/sampled_metrics.py#L50)) then adds the information-gain columns at the
+     end of process_task_sampled.
+  2. Saved per task: run_sampled_tasks calls run_dir.append_task(...) after each
+     task. RunDir.append_task (run_dir.py:170-196 (src/run_dir.py#L170-L196))
+     writes these files into the run directory:
+     - records.csv: one row per (task, config[, span]) with the metrics. It is
+       written last, so its presence marks the task as done.
+     - draws/task_<id>.parquet: per-draw terms of every metric.
+     - convergence.csv, categories.csv and scorer_inputs.jsonl.
+
+     The teacher-forced metrics go through the same method from
+     teacher_forced_run.py:162 (src/teacher_forced_run.py#L162). They land in
+     records.csv, with one row per (task, config, position).
+  3. Summaries across tasks are rebuilt from those files, not stored with them.
+     summarize_sampled_run (output/write_run_outputs.py:163
+     (src/output/write_run_outputs.py#L163)) writes per_config.csv,
+     comparison.csv and summary.csv (write_run_outputs.py:112-122
+     (src/output/write_run_outputs.py#L112-L122)). convergence_summary.csv is
+     written by output/read_write_convergence.py:51
+     (src/output/read_write_convergence.py#L51).
+
+❯ <ide_opened_file>The user opened the file /nobackup/proj/disk/large-pml-2025-
+  storage/personal/gicepp/Caching/src/sampled_metrics.py in the IDE. This may
+  or may not be related to the current task.</ide_opened_file>
+
+❯ @src/sampled_metrics.py explain this line by line
+  ⎿  Read src/sampled_metrics.py (307 lines)
+  ⎿  1 skill available
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● sampled_metrics.py (src/sampled_metrics.py) never calls the model. It takes
+  the tensors the sampling and re-scoring passes already produced and turns them
+  into the numbers written to records.csv, convergence.csv and draws/. Below it
+  is grouped block by block, with line numbers.
+
+  Header and imports (1–40)
+
+  - 1–11: License header and module docstring. This file is the estimator half
+    of process_task_sampled.
+  - 13–17: Standard imports: logging, Optional, pandas, torch.
+  - 19: sequence_confidence. It turns an entropy estimate into a confidence in
+    (0, 1] for calibration and ECE: exp(-H_nats / mean_length), which is the
+    per-token geometric-mean probability.
+  - 20–25: Entropy and KL over discrete action categories. These are used only
+    in agent runs that have a classifier.
+  - 26: Convergence tooling. convergence_table2 traces how an estimate settles
+    as N grows. draws_table dumps the raw per-draw terms. CONVERGENCE_COLUMNS
+    fixes the column order.
+  - 27–38: The core Monte Carlo estimators from entropy_metrics. They all report
+    bits, even though the tensors they read hold log-probs in nats.
+  - 40: Module logger.
+
+  Information gain (43–74)
+
+  44–47 INFORMATION_GAIN_COLUMNS lists, for each IG column, three things: the
+  entropy column it is built from, that entropy's standard error, and the name
+  of the IG's own standard error. There are two IG columns: plain (IG_seq) and
+  Rao-Blackwellized (IG_seq_rb).
+
+  50 with_information_gain(records) adds IG = H(compressed@r) − H(full) for each
+  task (and span).
+  - 59–60: An empty frame is returned unchanged.
+  - 61: Join keys. task_id, plus span in agent runs, because each span has its
+    own full row.
+  - 62: Drops any existing IG_seq* columns, so the function can be run again
+    after pooling MC shards without stale values surviving.
+  - 63: Boolean mask of the full rows.
+  - 64: Loops over the two IG variants.
+  - 65–66: Skips a variant whose entropy column is missing.
+  - 67–68: Fills a missing standard-error column with NaN. Older records don't
+    have one.
+  - 69: Takes the full rows' H and se and renames them to _h_full and _se_full.
+  - 70: Left-merges that onto every row by key. Now each row, compressed or
+    full, has its own task's full entropy next to it. Row order is preserved, so
+    paired lines up with out.
+  - 71: IG = H_this_config − H_full. A positive value means compression made the
+    model more uncertain.
+  - 72: se_IG = sqrt(se² + se_full²). The variances add because the compressed
+    and full estimates come from independent draws: every compressed config
+    samples its own pool.
+  - 73: Sets IG to NaN on the full rows. IG compares two configs, as KL does.
+
+  One caveat: line 70 assumes there is exactly one full row per key. If you call
+  this on records that still hold several MC shards or trials per task (before
+  combine_mc_shards), the merge duplicates rows. Lines 71–72 then fail with a
+  length mismatch.
+
+  Padding helpers (77–122)
+
+  Different passes return per-step (rows, T) matrices with different T. The
+  sampler stops when its own rows have all stopped. The re-scoring passes trim
+  each chunk to its longest row. These helpers right-pad everything to a common
+  width.
+
+  - 77–89 align_width(*tensors): Finds the maximum width (85) and pads each
+    tensor to it (86–89). Floats go to pad_matrix_to. Everything else goes to
+    pad_sequences_to: token ids, and also bool span masks, which therefore pad
+    with False.
+  - 92–107 pad_sequences_to: Returns the tensor as-is if it is already wide
+    enough (102–103). Otherwise it appends zero columns with the same dtype and
+    device (104–107). Zero token ids are safe because every consumer masks
+    positions at or past lengths[i].
+  - 110–122 pad_matrix_to: The same thing for float matrices (log-probs, step
+    entropies, step KL). Here zero is the correct pad: these matrices are only
+    ever summed over positions, so a zero adds nothing.
+
+  build_KL_inputs (125–183)
+
+  This prepares the inputs for KL(p_full ‖ p_comp). The draws are y⁽ⁱ⁾ ~ p_full,
+  scored under both models. Its output looks like {"all": {...}, "reasoning":
+  {...}, "action": {...}}.
+
+  - 152: With no span masks (QA), span_masks becomes an empty dict.
+  - 155–158: Gathers every tensor that needs aligning into one ordered dict:
+    - comp: per-step log p_comp of full's draws
+    - full: per-step log p_full from the sampling pass
+    - optionally KL: the per-step KL of the whole next-token distributions, used
+      by the RB estimator
+    - one span:<name> mask per span
+  - 159: Aligns them all and puts the names back (dicts keep insertion order, so
+    zip matches correctly).
+  - 160: The aligned step KL, or None.
+  - 162–168: The "all" entry:
+    - logp_full = −full_sampled.surprisal. The sampler already summed this. It
+      equals summing aligned["full"], but reusing it keeps "all" identical to
+      the unsplit numbers.
+    - logp_comp: the per-step compressed log-probs summed over positions.
+    - step_KL: passed through unchanged.
+  - 169–175: For each span, multiplies the per-step matrices by the span's mask
+    before summing, so only that span's tokens count. step_KL is masked but not
+    summed; the RB estimator sums it later.
+  - 176: Computes the naive KL on "all" once. It is the mean over draws of
+    logp_full − logp_comp, converted to bits.
+  - 177–182: True KL is never negative. A negative estimate means the Monte
+    Carlo noise is larger than the signal, so the code logs a warning instead of
+    silently writing a misleading number.
+  - 183: Returns the per-span dict.
+
+  sampled_config_metrics (186–306)
+
+  This produces every number for one (task, config). It returns (rows,
+  convergence_frames, draws_frames).
+
+  Setup (225–240)
+  - 225: with_span records whether this is an agent turn. It decides whether
+    rows get a span column at all.
+  - 226: Empty dict for QA.
+  - 228: n_mc_samples is the number of draws, which is the length of the
+    surprisal vector.
+  - 230–235: Categorical metrics, computed once per config, not per span,
+    because the category belongs to the whole draw (its tool call):
+    - H_cat: entropy of this config's category distribution.
+    - KL_cat: computed only for a compressed config, by comparing its categories
+      with full's.
+  - 237–238: KL_field reads a field off a KL estimate, or returns NaN when there
+    is none (the full config, or RB KL unsupported).
+  - 240: The three output lists.
+
+  Per-span loop (241–305)
+  - 241: Iterates over "all" first, then each span.
+  - 242: The mask. For "all" it is None, which makes the estimators take the
+    original unmasked path.
+  - 243: H_seq: the plug-in estimate, the mean of −log₂ p(y⁽ⁱ⁾|x) over draws.
+    The result object also carries se, varentropy, mean_length and
+    cache_seq_length.
+  - 244: H_seq_rb: the Rao-Blackwellized estimate. For each draw it sums the
+    full next-token distribution's entropy over the steps, instead of using the
+    sampled token's surprisal. Same expectation, lower variance.
+  - 245–246: The per-draw terms behind those two means: one value per draw, in
+    bits. The _ discards the token counts.
+  - 248–251: metric_terms maps a metric name to its per-draw terms. It feeds
+    both the convergence traces and the draws dump.
+  - 252–254: KL defaults to None. The code looks up this span's KL inputs, which
+    exist only for compressed configs.
+  - 256–257: Naive KL (KL_seq) and its per-draw terms logp_full − logp_comp.
+  - 258–260: RB KL (KL_seq_rb), if step KL was computed: the per-step KL summed
+    over steps, averaged over draws.
+  - 262: span_ids: task_id, ratio, config_label, plus span in agent runs.
+  - 263–268: For each metric, convergence_table2 builds the trace of the
+    estimate against the number of draws N on grid. Nested or disjoint
+    subsamples are chosen by nested, with bootstrap CIs. terms.numel() is the
+    trial size. The ids and metric name are attached and the columns reordered.
+    Empty tables (no grid points ≤ N) are skipped.
+  - 271: One long frame per metric with columns draw and value, collected for
+    draws/task_<id>.parquet. Every span is kept so MC shards can be pooled
+    offline.
+  - 273–296: The records.csv row:
+    - span (agent runs only), task_id, ratio, config_label, n_mc_samples
+    - H_seq, H_seq_se, varentropy_seq: the variance of the per-draw surprisal
+    - H_seq_rb, H_seq_rb_se
+    - mean_length: mean draw length in tokens; for a span, tokens in that span
+    - confidence: for calibration
+    - greedy_length: length of the greedy answer
+    - cache_seq_length: KV cache size after prefill, which shows how much was
+      evicted
+    - KL_seq, KL_seq_se, n_KL_samples, KL_seq_rb, KL_seq_rb_se: NaN or 0 on full
+    - gold, predicted_answer: used by the scorer for accuracy
+  - 297–304: With categories, H_cat, n_categories_seen and KL_cat are filled in
+    only on the "all" row. Span rows get NaN or 0 because a category is not a
+    token-span quantity.
+  - 305–306: The row is appended, and all three lists are returned.
+
+  process_task_sampled then concatenates the rows from every config into one
+  frame and applies with_information_gain to it. That makes full and the
+  compressed rows sit together, so IG can be computed.
+
+❯ can u check that the RB estimate is different from the non RB estimate and
+  that during sampling the model is not greedily decoding?
+
+● I'll check both in the code and in your actual run outputs. First, finding run
+  directories:
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+● The RB estimator sums the full next-token distribution's entropy while the
+  naive one uses the drawn token's surprisal—both look correctly implemented in
+  sample(). Next I'll verify against stored outputs by checking if sampling is
+  greedy, which would show zero variance across draws within a (task, config)
+  pair.
+
+  Made 1 scratchpad edit +44, ran 1 shell command (ctrl+o to expand)
+
+● The default python on this node is built for a different CPU architecture.
+  I'll look for the project's environment.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● The project venv is built for the GH200 (aarch64) nodes, but this login node
+  is x86_64. I'll make a throwaway venv in the scratchpad that has only pandas
+  and pyarrow:
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+● Spot checks pass. Next I'll verify the naive and RB values differ per draw
+  (not just on average), then sweep all runs containing an RB column instead of
+  just the sample I checked.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The sweep over all ~4,800 run directories is running in the background. I'll
+  report when it finishes.
+
+  So far, in the code:
+  - Sampling is not greedy. sample() draws with
+    torch.multinomial(log_probs.exp()), and run_sampled_task only ever calls
+    sample(). Only the separate scored answer goes through greedy decode().
+  - The RB estimate is a different quantity from the naive one. The naive
+    estimate sums -log p of the drawn token (step_logp). The RB estimate sums
+    the entropy of the full next-token distribution (step_entropy).
+
+  And in the five runs checked so far:
+  - H_seq and H_seq_rb are never identical. RB has the smaller standard error in
+    most rows.
+  - No (task, config) group has all draws identical.
+  - Mean sampled length differs from greedy length.
+  - In hotpotqa, about 21% of draws repeat. That's expected for short QA
+    answers, where the model often samples the same answer.
+
+❯ show the code for this by copying it in this chat and then referencing it:
+   named.update({f"span:{span}": m for span, m in span_masks.items()})
+
+  Searched for 2 patterns, ran 2 shell commands (ctrl+o to expand)
+
+● Here is the line in context, inside build_KL_inputs
+  (sampled_metrics.py:152-160 (src/sampled_metrics.py#L152-L160)):
+
+  span_masks = span_masks or {}
+  # The scoring passes trim to the longest row; line everything up with
+  # the sampling pass.
+  named = {"comp": comp_steps, "full": full_sampled.step_logp}
+  if step_KL is not None:
+      named["KL"] = step_KL
+  named.update({f"span:{span}": m for span, m in span_masks.items()})   # <--
+  this line
+  aligned = dict(zip(named, align_width(*named.values())))
+  step_KL = aligned.get("KL")
+
+  What the line does
+
+  It adds one entry to named for each span mask. The key is the span name with a
+  span: prefix, and the value is that span's mask tensor. The dict
+  comprehension builds a small dict, and .update merges it into named.
+
+  Where span_masks comes from
+
+  In agent runs, process_task_sampled builds the masks from full's draws
+  (full_span_masks = sampled_span_masks(...)) and passes them in. They are made
+  in agent/agent_utils.py:32 (src/agent/agent_utils.py#L32):
+
+  masks = {span: torch.zeros_like(sequences, dtype=torch.bool) for span in
+  SPANS}
+  for i in range(sequences.shape[0]):
+      labels = token_span_labels(tokenizer, sequences[i, :
+  int(lengths[i])].tolist())
+      for position, label in enumerate(labels):
+          masks[label][i, position] = True
+  return masks
+
+  SPANS = ("action", "reasoning") (dataset/create_agentic_tasks.py:307
+  (src/dataset/create_agentic_tasks.py#L307)). That makes span_masks look like
+  this:
+
+  {"action": BoolTensor(N, T), "reasoning": BoolTensor(N, T)}
+
+  True marks the tokens of a draw that belong to that span, either the bash
+  command or the reasoning before it. In QA runs span_masks is None, so line 152
+  turns it into {} and the update adds nothing.
+
+  So in an agent run, named ends up as:
+
+  {
+      "comp":           comp_steps,              # (N, T')  float, log p_comp
+  per step
+      "full":           full_sampled.step_logp,  # (N, T)   float, log p_full
+  per step
+      "KL":             step_KL,                 # (N, T')  float, only if RB-KL
+  is supported
+      "span:action":    masks["action"],         # (N, T)   bool
+      "span:reasoning": masks["reasoning"],      # (N, T)   bool
+  }
+
+  Why the masks go into named
+
+  The next line pads every tensor to the same width:
+
+  aligned = dict(zip(named, align_width(*named.values())))
+
+  The masks and full's step log-probs have width T, the width of the sampling
+  pass. comp_steps and step_KL come from the re-scoring pass, which trims each
+  chunk to its longest row, so their width T' can differ. Later code multiplies
+  the two elementwise (sampled_metrics.py:169-175
+  (src/sampled_metrics.py#L169-L175)):
+
+  for span in span_masks:
+      m = aligned[f"span:{span}"]
+      KL_inputs_by_span[span] = {
+          "logp_full": (aligned["full"] * m).sum(dim=1),
+          "logp_comp": (aligned["comp"] * m).sum(dim=1),
+          "step_KL": step_KL * m if step_KL is not None else None,
+      }
+
+  That multiplication only works if the masks have the same width as the other
+  tensors. Putting them in named means they get padded alongside everything
+  else. align_width (sampled_metrics.py:85-89 (src/sampled_metrics.py#L85-L89))
+  chooses the padding by dtype:
+
+  width = max(t.shape[1] for t in tensors)
+  return [
+      pad_matrix_to(t, width) if t.dtype.is_floating_point else
+  pad_sequences_to(t, width)
+      for t in tensors
+  ]
+
+  A bool mask isn't floating point, so it goes through pad_sequences_to. That
+  pads with torch.zeros(..., dtype=bool), which is False, so the padded
+  positions never count toward any span.
+
+  Why the span: prefix
+
+  The masks share one dict with "comp", "full" and "KL". The prefix keeps a
+  span's key from ever clashing with those three. It also lets line 170 find the
+  masks again by name after alignment.
+
+● Background command "S=/tmp/claude-4005818/-nobackup-proj-disk-large-pml-2025-s
+torage-personal-gicepp-Caching/c69e340b-31d5-4817-97dc-99f90b866aa0/scratchpad;
+cat > $S/sweep.py <<'EOF' import sys from pathlib import Path import pandas as
+pd root = Path(sys.argv[1]) n_runs = n_rows = n_ident = n_zero_var =
+n_draw_groups = n_draw_ident_groups = 0 n_draws = n_draws_equal = 0
+zero_var_examples = [] for rec_path in root.rglob("records.csv"): try: rec =
+pd.read_csv(rec_path, usecols=lambda c: c in {"span", "config_label", "task_id",
+"H_seq", "H_seq_rb", "varentropy_seq", "n_mc_samples"}) except Exception:
+continue if "H_seq_rb" not in rec.columns: continue if "span" in rec.columns:
+rec = rec[rec["span"] == "all"] r = rec.dropna(subset=["H_seq", "H_seq_rb"])
+n_runs += 1 n_rows += len(r) n_ident += ((r["H_seq"] - r["H_seq_rb"]).abs() <
+1e-9).sum() zv = r[(r["varentropy_seq"] == 0) & (r["n_mc_samples"] > 1)]
+n_zero_var += len(zv) if len(zv) and len(zero_var_examples) < 5:
+zero_var_examples.append((str(rec_path.parent), zv[["task_id", "config_label",
+"H_seq", "n_mc_samples"]].head(3).to_dict("records"))) for f in (rec_path.parent
+/ "draws").glob("task_*.parquet"): d = pd.read_parquet(f) if "span" in
+d.columns: d = d[d["span"] == "all"] d = d[d["metric"].isin(["H_seq",
+"H_seq_rb"])] keys = ["task_id", "config_label"] + [c for c in ["mc_trial"] if c
+in d.columns] g = d[d["metric"] == "H_seq"].groupby(keys)["value"]
+n_draw_groups += g.ngroups n_draw_ident_groups += (g.nunique() == 1).sum() w =
+d.pivot_table(index=keys + ["draw"], columns="metric", values="value",
+aggfunc="first").dropna() if {"H_seq", "H_seq_rb"} <= set(w.columns): n_draws +=
+len(w) n_draws_equal += ((w["H_seq"] - w["H_seq_rb"]).abs() < 1e-9).sum()
+print(f"runs with H_seq_rb: {n_runs}, record rows: {n_rows}") print(f" rows with
+H_seq == H_seq_rb: {n_ident}") print(f" rows with varentropy_seq == 0 (N>1):
+{n_zero_var}") for ex in zero_var_examples: print(" ", ex) print(f"draw groups
+(task,config[,trial]): {n_draw_groups}; groups where every draw is identical:
+{n_draw_ident_groups}") print(f"individual draws: {n_draws}; draws with naive
+term == RB term: {n_draws_equal}") EOF $S/venv/bin/python $S/sweep.py
+results/entropy_analysis 2>&1 | tail -20" completed (exit code 0)
+
+  Read 1 file (ctrl+o to expand)
+
+● The full sweep is done, and it confirms both points across every run directory
+  that stores the RB estimate: 4,778 runs and 14,213 record rows.
+
+  ┌─────────────────────────────────────────────────────────┬───────────────┐
+  │                          Check                          │    Result     │
+  ├─────────────────────────────────────────────────────────┼───────────────┤
+  │ Rows where H_seq equals H_seq_rb                        │ 0             │
+  ├─────────────────────────────────────────────────────────┼───────────────┤
+  │ Rows with zero variance across draws (N > 1)            │ 0             │
+  ├─────────────────────────────────────────────────────────┼───────────────┤
+  │ (task, config, trial) groups where every draw is        │ 0 of 14,060   │
+  │ identical                                               │               │
+  ├─────────────────────────────────────────────────────────┼───────────────┤
+  │ Individual draws where the naive term equals the RB     │ 0 of          │
+  │ term                                                    │ 4,072,018     │
+  └─────────────────────────────────────────────────────────┴───────────────┘
+
+  - The RB estimate is different from the non-RB one. The values differ in every
+    row and in every one of the 4 million draws, not just on average. The RB
+    standard error was lower in nearly all rows in the spot checks, about 0.87×
+    the naive one on hotpotqa. That is the variance reduction you'd expect.
+  - Sampling is not greedy. Greedy decoding would make all N draws in a group
+    identical, with zero variance. Neither happens anywhere. In the code,
+    sample() always draws with torch.multinomial at T=1.0. Only the one answer
+    scored against gold is decoded greedily.
+
+  The older longbench runs, the ones written before H_seq_rb was added, aren't
+  covered because they have no RB column. Both scripts are in the scratchpad if
+  you want to re-run them:
+  - /tmp/claude-4005818/-nobackup-proj-disk-large-pml-2025-storage-personal-gice
+    pp-Caching/c69e340b-31d5-4817-97dc-99f90b866aa0/scratchpad/check_rb_sampling
+    .py
+  - /tmp/claude-4005818/-nobackup-proj-disk-large-pml-2025-storage-personal-gice
+    pp-Caching/c69e340b-31d5-4817-97dc-99f90b866aa0/scratchpad/sweep.py
+
+  The project venv won't run on this x86 login node, so I ran them with a small
+  pandas-only venv in the same scratchpad folder.
+
+❯ <ide_opened_file>The user opened the file /nobackup/proj/disk/large-pml-2025-
+  storage/personal/gicepp/Caching/src/sampled_metrics.py in the IDE. This may
+  or may not be related to the current task.</ide_opened_file>
+
+❯ wtf is step_KL
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● step_KL is a (n_samples, T) matrix. Entry [i, t] is the KL divergence between
+  the full-attention model's next-token distribution and the compressed model's,
+  both taken at step t of full's draw i, with the same prefix:
+
+  step_KL[i, t] = KL( p_full(· | x, y⁽ⁱ⁾_<t)  ||  p_comp(· | x, y⁽ⁱ⁾_<t) )
+  (nats)
+
+  So it compares the two whole distributions over the vocabulary at every
+  position, not just the probability each model gave to the one token that was
+  sampled. It is the KL counterpart of step_entropy.
+
+  Where it's computed
+
+  In replay (decoding.py:345 (src/decoding.py#L345)). full's draws are fed
+  through the compressed cache and a full-attention cache in lockstep
+  (alongside=full_prefilled). At each position both models' logits are in
+  memory, so the KL is taken right there:
+
+  log_q = torch.log_softmax(logits[:, j].float(), dim=-1)          # compressed
+  token_logps.append(log_q.gather(1, tokens[:, t + j].unsqueeze(1)).squeeze(1) *
+  in_row)
+  if other_logits is not None:
+      # float64 for the KL, since float32 rounding (~1e-7) can push the KL of
+  two
+      # near-identical distributions below zero.
+      KL = KL_nats(torch.log_softmax(other_logits[:, j].double(), dim=-1),   #
+  full
+                   torch.log_softmax(logits[:, j].double(), dim=-1))         #
+  compressed
+      step_KLs.append(KL * in_row.double())
+
+  in_row zeroes the positions past each draw's length. The caller is
+  score_sequences_KL_rb (sampled_run.py:197 (src/sampled_run.py#L197)), which
+  returns (comp_step_logp, step_KL) from that same pass.
+
+  Both distributions have to be computed together because full's per-step
+  distributions are N × T × vocab, far too large to store and compare later.
+
+  What it's used for: the Rao-Blackwellized KL
+
+  There are two estimators of the same sequence-level KL(p_full ‖ p_comp):
+
+  ┌────────────┬─────────────────────────┬──────────────────────────────────┐
+  │            │      per-draw term      │               uses               │
+  ├────────────┼─────────────────────────┼──────────────────────────────────┤
+  │ naive      │ log p_full(y⁽ⁱ⁾) − log  │ only the sampled token's         │
+  │ KL_seq     │ p_comp(y⁽ⁱ⁾)            │ log-ratio at each step           │
+  ├────────────┼─────────────────────────┼──────────────────────────────────┤
+  │ RB         │ Σ_t step_KL[i, t]       │ the exact KL of the whole        │
+  │ KL_seq_rb  │                         │ distributions at each step       │
+  └────────────┴─────────────────────────┴──────────────────────────────────┘
+
+  By the chain rule of KL, the two have the same expectation. Averaged over the
+  token drawn at step t, the log-ratio is the step-t KL, so the RB estimator
+  computes that average exactly instead of relying on one random draw per step.
+  From entropy_metrics.py:280 (src/entropy_metrics.py#L280):
+
+  def KL_rb_terms(step_KL, mask=None):
+      return (step_KL if mask is None else step_KL * mask).sum(dim=1) / LOG2
+
+  This has two practical consequences:
+  - Lower variance, because the per-token sampling noise is gone.
+  - It can never be negative, because every step_KL entry is ≥ 0. The naive KL
+    can come out negative, which is why build_KL_inputs logs a warning when it
+    does.
+
+  When it's None
+
+  When supports_KL_rb is false (sampled_run.py:160 (src/sampled_run.py#L160)):
+  - decode-time eviction is on, or
+  - the press is AdaKVPress (expected_attention).
+
+  In both cases the press would also affect the full-attention forward that runs
+  next to it, so walking both caches in lockstep isn't exact. The KL_seq_rb
+  columns are then NaN. The naive KL_seq is still computed from
+  score_sequences_under_press.
+
+❯ <ide_selection>The user selected the lines 244 to 244 from /nobackup/proj/dis
+  k/large-pml-2025-storage/personal/gicepp/Caching/src/sampled_metrics.py:
+  sampled
+
+  This may or may not be related to the current task.</ide_selection>
+
+❯ can we inspect what the covergence plots show because the RB entropy and KL
+  estimates and their standard errors look too similar @src/convergence.py
+  @src/output/entropy_plots.py
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● The plotting code looks correct since each curve filters independently by
+  metric, so any similarity between curves must come from the underlying data
+  itself. I'll verify this by decomposing the per-draw variance in the stored
+  draws.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Those paths were relative and the shell's working directory had moved into
+  src/, so they didn't resolve. Rerunning from the repo root:
+  Ran 1 shell command (ctrl+o to expand)
+
+● q.corr resolves to the pandas method rather than the column, so I'll index it
+  by name instead:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Nothing is broken. The naive and RB curves look nearly the same because, for
+  sequence-level quantities, the two estimators really do differ very little.
+  Both the code and the data support this.
+
+  The code
+
+  - convergence_table2 (convergence.py:65 (src/convergence.py#L65)) gets one
+    metric's per-draw terms and computes estimate = mean(first N) and se = sd/√N
+    from those terms only. Naive and RB are separate calls with separate terms
+    (sampled_metrics.py:263-268 (src/sampled_metrics.py#L263-L268)).
+  - Each plotting function selects rows with summary["metric"] ==
+    f"{metric}{metric_suffix}" (entropy_plots.py:536
+    (src/output/entropy_plots.py#L536), entropy_plots.py:587
+    (src/output/entropy_plots.py#L587)). The suffix is "" or "_rb", and each
+    estimator gets its own color and line style. No column is reused across the
+    two.
+
+  The data
+
+  I split each draw's naive term into its RB term plus the per-token sampling
+  noise that RB removes: naive_i = rb_i + d_i. The table shows medians over
+  (task, config):
+
+  ┌────────────┬────────┬───────┬───────┬──────────┬─────────────┬──────────┐
+  │            │        │       │       │ sd of d  │             │          │
+  │    run     │ metric │  sd   │ sd RB │ (what RB │ corr(naive, │ se_RB /  │
+  │            │        │ naive │       │          │     RB)     │ se_naive │
+  │            │        │       │       │ removes) │             │          │
+  ├────────────┼────────┼───────┼───────┼──────────┼─────────────┼──────────┤
+  │ hotpotqa   │        │       │       │          │             │          │
+  │ (short     │ H      │ 62.5  │ 54.8  │ 14.7     │ 0.959       │ 0.865    │
+  │ answers)   │        │       │       │          │             │          │
+  ├────────────┼────────┼───────┼───────┼──────────┼─────────────┼──────────┤
+  │            │ KL     │ 18.5  │ 19.8  │ 4.5      │ 0.993       │ 1.046    │
+  ├────────────┼────────┼───────┼───────┼──────────┼─────────────┼──────────┤
+  │ multi_news │        │       │       │          │             │          │
+  │  (~460     │ H      │ 455.5 │ 443.9 │ 29.2     │ 0.998       │ 0.974    │
+  │ tok)       │        │       │       │          │             │          │
+  ├────────────┼────────┼───────┼───────┼──────────┼─────────────┼──────────┤
+  │            │ KL     │ 24.8  │ 21.0  │ 10.5     │ 0.907       │ 0.848    │
+  ├────────────┼────────┼───────┼───────┼──────────┼─────────────┼──────────┤
+  │ agent,     │        │       │       │          │             │          │
+  │ qwen3-32b  │ H      │ 989.2 │ 985.9 │ 43.5     │ 0.999       │ 0.997    │
+  │ (~1700     │        │       │       │          │             │          │
+  │ tok)       │        │       │       │          │             │          │
+  ├────────────┼────────┼───────┼───────┼──────────┼─────────────┼──────────┤
+  │            │ KL     │ 103.4 │ 101.5 │ 24.4     │ 0.969       │ 0.968    │
+  └────────────┴────────┴───────┴───────┴──────────┴─────────────┴──────────┘
+
+  All values are bits per sequence.
+
+  Why the SEs barely differ. The per-draw variance has two sources:
+  1. Which continuation was drawn: its length, what it says, and the path it
+     took. RB keeps this. Both estimators still average over the same N random
+     prefixes.
+  2. Which token was picked at each step, given the prefix. This is d, the only
+     thing RB removes.
+
+  For full sequences, source 1 dominates. A draw that's 200 tokens longer than
+  another carries hundreds more bits under both estimators. On multi_news the
+  token-level noise is 29 bits against a spread of 455 bits. These add roughly
+  in quadrature (√(444² + 29²) ≈ 445), so removing them shrinks the SE by about
+  3%. That's why the correlations sit at 0.96–0.999. The longer and more varied
+  the outputs, the smaller the RB gain: 13% on hotpotqa, 3% on multi_news, 0.3%
+  on the agent turns.
+
+  Why the estimates are close. Both estimate the same quantity, and the gap
+  between them is 0.01–0.55 naive SEs. That's what you'd expect from one
+  estimand computed two ways on the same draws.
+
+  RB isn't guaranteed to win at sequence level. RB KL on hotpotqa comes out
+  slightly worse (ratio 1.046). The Rao-Blackwell guarantee holds at each step,
+  but the summed term can have a negative covariance between the RB part and the
+  removed noise. So an RB SE that is slightly larger is plausible, not a sign
+  of a bug.
+
+  The plots make it look even closer. The SE figures use log-log axes
+  (entropy_plots.py:557-558 (src/output/entropy_plots.py#L557-L558)), and a 3%
+  gap there is a fraction of a line width.
+
+  If you want the RB effect to be visible
+
+  - Plot the ratio se_rb / se_naive against N in its own panel instead of
+    overlaying the two curves. That shows the 0.85–1.0 directly. I can add this
+    to entropy_plots.py.
+  - Look at per-token versions (term ÷ draw length). This removes most of the
+    length-driven spread, so the token-level noise RB removes becomes a much
+    larger share. It would need lengths in the draws dump, which currently
+    stores only value.
+
+  The analysis script is at
+  /tmp/claude-4005818/-nobackup-proj-disk-large-pml-2025-storage-personal-gicepp
+  -Caching/c69e340b-31d5-4817-97dc-99f90b866aa0/scratchpad/rb_variance.py.
+
+❯ is RB entropy made with step_entropy?
+
+● Yes. The RB entropy is the sum of step_entropy over each draw's positions,
+  then averaged over draws.
+
+  Computed during sampling, in sample() in decoding.py (src/decoding.py). At
+  every step, for every row:
+
+  step_entropies.append(entropy_nats(torch.log_softmax(next_logits.double(),
+  dim=-1)) * active.double())
+
+  This is H(p(·|x, y_<t)), the entropy of the whole next-token distribution, in
+  nats and float64. Multiplying by active zeroes it after a row has stopped. It
+  sits next to step_logp, which holds only the log-prob of the token actually
+  drawn.
+
+  Summed per draw in entropy_rb_terms (entropy_metrics.py:157-169
+  (src/entropy_metrics.py#L157-L169)):
+
+  if mask is None:
+      return sample_output.step_entropy.sum(dim=1) / LOG2,
+  sample_output.lengths.float()
+  return (sample_output.step_entropy * mask).sum(dim=1) / LOG2,
+  mask.sum(dim=1).float()
+
+  Averaged over draws in sequence_entropy_rb_estimate (entropy_metrics.py
+  (src/entropy_metrics.py)), which gives H_hat = terms.mean() and se = sd/√N.
+  That becomes H_seq_rb and H_seq_rb_se in sampled_metrics.py:244
+  (src/sampled_metrics.py#L244) and sampled_metrics.py:283-284
+  (src/sampled_metrics.py#L283-L284).
+
+  Side by side:
+
+  ┌─────────────┬─────────────────────┬────────────────────────────────────┐
+  │             │    per-draw term    │           source tensor            │
+  ├─────────────┼─────────────────────┼────────────────────────────────────┤
+  │ H_seq       │ Σ_t −log p(y_t | x, │ step_logp, or surprisal when       │
+  │ (naive)     │  y_<t)              │ there's no mask                    │
+  ├─────────────┼─────────────────────┼────────────────────────────────────┤
+  │ H_seq_rb    │ Σ_t H(p(· | x,      │ step_entropy                       │
+  │             │ y_<t))              │                                    │
+  └─────────────┴─────────────────────┴────────────────────────────────────┘
+
+  The RB KL works the same way, using step_KL in place of step_entropy.
+
+❯ the prefix should not be the same why would it be the same in step_KL?
+  step_KL is a (n_samples, T) matrix. Entry [i, t] is the KL divergence between
+  the full-attention model's next-token distribution and the compressed
+  model's, both taken at step t of full's draw i, with the same prefix:
+
+● The prefix being the same is intended. It follows from how sequence-level KL
+  is defined. "Same prefix" here means the same generated tokens, not the same
+  KV cache. My earlier wording didn't make that distinction clear.
+
+  What is shared and what isn't
+
+  At entry [i, t]:
+
+  ┌────────────────┬──────────────────────┬─────────────────────────────────┐
+  │                │ full-attention model │        compressed model         │
+  ├────────────────┼──────────────────────┼─────────────────────────────────┤
+  │ prompt x       │ full KV cache of the │ compressed KV cache of the      │
+  │                │  prompt              │ prompt (evicted entries gone)   │
+  ├────────────────┼──────────────────────┼─────────────────────────────────┤
+  │ generated      │ full's draw i,       │ the same tokens 0..t−1 of       │
+  │ tokens y_<t    │ tokens 0..t−1        │ full's draw i                   │
+  ├────────────────┼──────────────────────┼─────────────────────────────────┤
+  │ output         │ p_full(· | x, y_<t)  │ p_comp(· | x, y_<t)             │
+  └────────────────┴──────────────────────┴─────────────────────────────────┘
+
+  The two models see the prompt differently, because that is the compression
+  being measured. Both are then fed the same continuation tokens. You can see
+  this in replay (decoding.py (src/decoding.py)): the same fed tokens go into
+  both caches.
+
+  fed = tokens[:, t - 1 : t - 1 + k]                                  # full's
+  draw
+  logits = _feed(model, cache, fed, t - 1, prompt_length)             #
+  compressed cache
+  if other is not None:
+      other_logits = _feed(model, other[0], fed, t - 1, prompt_length)  # full
+  cache
+
+  Why it has to be the same tokens
+
+  The quantity is the KL between the two models' distributions over whole
+  sequences:
+
+  KL(P_full || P_comp) = Σ_y P_full(y|x) · log[ P_full(y|x) / P_comp(y|x) ]
+
+  Each term compares the probability both models assign to one and the same
+  sequence y. Writing P(y|x) = Π_t p(y_t | x, y_<t) for both models and grouping
+  by position gives the chain rule:
+
+  KL(P_full || P_comp) = E_{y ~ P_full} [ Σ_t KL( p_full(·|x, y_<t) ||
+  p_comp(·|x, y_<t) ) ]
+
+  So at each step, both conditionals must be evaluated on the same prefix y_<t,
+  and that prefix comes from a draw of P_full, because the expectation is over
+  P_full. Using different prefixes would mean comparing distributions over
+  different events, and the sum would no longer equal the sequence KL.
+
+  The naive estimator works the same way. KL_seq is log P_full(y⁽ⁱ⁾) − log
+  P_comp(y⁽ⁱ⁾) on the same draw y⁽ⁱ⁾. The compressed side is scored by replaying
+  full's tokens through the compressed cache (score_sequences_under_press). It
+  does not use the compressed model's own samples.
+
+  Where the compressed model's own prefixes are used
+
+  The compressed model's own draws do have different prefixes, and the code uses
+  them for the compressed config's entropy: H_seq and H_seq_rb at compressed@r
+  come from run_sampled_task(model, prefilled, press, ...) on its own samples.
+  For KL, only full's draws are used.
+
+  If you instead want a measure of how differently the two models behave when
+  each generates freely, that is a different quantity. Examples are the reverse
+  KL(P_comp ‖ P_full), which would use the compressed model's draws scored under
+  full, or the difference in entropies, which is the IG column. Neither is what
+  KL_seq or KL_seq_rb measures.
+
+❯ what is the dif between teacher forced and not teacher forced estimates
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The two regimes differ in which continuation the metrics are computed along.
+  The sampled regime averages over many random continuations drawn from the
+  model. The teacher-forced regime scores one fixed continuation, the reference,
+  position by position.
+
+  Teacher-forced (teacher_forced_run.py)
+
+  1. Pick one reference y* (teacher_forced_run.py:38
+     (src/teacher_forced_run.py#L38)). It is one of:
+     - the exact token ids the agent emitted (gold_ids)
+     - the dataset's gold answer (gold)
+     - a greedy generation under full attention (generated)
+  2. Replay y* through the full cache and through each compressed cache
+     (teacher_forced_run.py:85-86 (src/teacher_forced_run.py#L85-L86)). At every
+     position t, both models see the same tokens y*_<t.
+  3. Record per position (entropy_metrics.py:111 (src/entropy_metrics.py#L111)
+     and teacher_forced_run.py:142-145 (src/teacher_forced_run.py#L142-L145)):
+     - h: entropy of the next-token distribution, H(p(·|x, y*_<t))
+     - ce: surprisal of the reference token, −log p(y*t | x, y*<t)
+     - KL: KL(p_full(·|x, y*_<t) ‖ p_comp(·|x, y*_<t))
+     - IG = h_comp − h_full
+
+  The output is one row per (task, config, position) and involves no randomness:
+  run it twice and you get the same numbers.
+
+  Sampled (sampled_run.py)
+
+  1. Draw N continuations y⁽ⁱ⁾ ~ p(·|x) at temperature 1.0.
+  2. Average a per-draw sequence term over them to estimate an expectation:
+     - H_seq = mean of Σ_t −log p(y⁽ⁱ⁾_t | …), an estimate of H(Y|x)
+     - H_seq_rb = mean of Σ_t H(p(·|x, y⁽ⁱ⁾_<t))
+     - KL_seq and KL_seq_rb: the same idea using full's draws, estimating
+       KL(P_full ‖ P_comp)
+
+  The output is one row per (task, config), with a standard error, because the
+  draws are random.
+
+  How they relate
+
+  The per-position quantities are computed the same way in both regimes. Only
+  the path differs:
+
+  ┌─────────────────────────┬─────────────────────┬────────────────────────┐
+  │ teacher-forced, summed  │    matches this     │                        │
+  │     over positions      │  per-draw sampled   │       difference       │
+  │                         │        term         │                        │
+  ├─────────────────────────┼─────────────────────┼────────────────────────┤
+  │                         │                     │ one fixed path y*      │
+  │ Σ_t h                   │ an H_seq_rb term    │ instead of a random    │
+  │                         │                     │ y⁽ⁱ⁾                   │
+  ├─────────────────────────┼─────────────────────┼────────────────────────┤
+  │ Σ_t ce                  │ an H_seq term       │ same                   │
+  │                         │ (surprisal)         │                        │
+  ├─────────────────────────┼─────────────────────┼────────────────────────┤
+  │ Σ_t KL                  │ a KL_seq_rb term    │ same                   │
+  └─────────────────────────┴─────────────────────┴────────────────────────┘
+
+  So a teacher-forced run is like a sampled run with N = 1, where the single
+  draw is replaced by a chosen path. That difference matters:
+
+  - Sampled estimates the true quantity. Because y⁽ⁱ⁾ ~ p, the average converges
+    to H(Y|x) or KL(P_full‖P_comp) as N grows.
+  - Teacher-forced does not estimate those quantities. It measures how the
+    models behave along y*, which is not a sample from p:
+    - Gold reference: the text didn't come from the model at all. Σ ce is the
+      NLL (perplexity) of the correct answer, which is useful for accuracy-like
+      questions. Σ KL is the distortion along the correct answer.
+    - Greedy reference: y* follows the mode, the high-probability path. Entropy
+      and KL along it are usually lower than their averages over samples,
+      because sampled paths reach uncertain regions that greedy decoding avoids.
+  - Resolution differs. Teacher-forced gives you where in the sequence
+    compression hurts (per position, per span), with no Monte Carlo noise.
+    Sampled gives a single number per sequence that is unbiased but noisy, and
+    costs N generations.
+
+  In short, the sampled regime gives unbiased sequence-level estimates with
+  error bars, at the cost of N generations. The teacher-forced regime is cheap,
+  deterministic and per-position, but only describes the one path you chose.
+
+❯ this is not true for the entropy though: Which continuation was drawn: its
+  length, what it says, and the path it took. RB keeps this. Both estimators
+  still average over the same N random prefixes.
+
+● I think the statement does hold for the entropy. The point that matters is
+  which randomness RB integrates out.
+
+  What RB removes, and what it keeps
+
+  For draw i, the two per-draw terms are:
+
+  naive_i = Σ_{t < L_i}  −log p(y⁽ⁱ⁾_t | x, y⁽ⁱ⁾_<t)
+  RB_i    = Σ_{t < L_i}  H( p(· | x, y⁽ⁱ⁾_<t) )
+
+  At each step t, RB replaces "the surprisal of the token that happened to be
+  drawn" with its expectation given the prefix. That's all it does. The prefix
+  y⁽ⁱ⁾_<t at which each entropy is evaluated is still the sampled one. The
+  number of terms, L_i, is the sampled length.
+
+  The token drawn at step t is integrated out of step t's term only. It then
+  becomes part of the prefix for every later step, so it still determines which
+  distributions get evaluated from t+1 on. The RB term therefore still depends
+  on the path and on the length. Integrating out the whole path would mean
+  computing H(Y|x) exactly, a sum over every possible sequence, and that is what
+  the Monte Carlo is avoiding.
+
+  In the code
+
+  Both terms come from the same rows of the same sample() call, which records
+  both quantities at each step (decoding.py (src/decoding.py)):
+
+  next_token = torch.multinomial(log_probs.exp(), num_samples=1).squeeze(-1)
+  # the sampled path
+  step_logp = log_probs.gather(1, next_token.unsqueeze(1)).squeeze(1)
+  step_logps.append(step_logp * active.float())
+  # -> naive
+  step_entropies.append(entropy_nats(torch.log_softmax(next_logits.double(),
+  dim=-1)) * active.double())  # -> RB
+  ...
+  active = active & ~torch.isin(next_token, stop_tensor)
+  # the sampled length
+  next_logits = _feed(model, cache, next_token.unsqueeze(1), i, prompt_length)
+  # next prefix = sampled token
+
+  step_entropy at step i+1 is computed from next_logits, and those come from
+  feeding the sampled next_token. The * active mask ends the sum at each row's
+  sampled stop token. So the RB terms are evaluated along each draw's own random
+  path and stop at its own random length.
+
+  A toy case
+
+  Step 1: the model picks token A or B, each with probability ½ (1 bit of
+  entropy).
+  - After A it stops.
+  - After B it emits one more token, uniform over 1024 options (10 bits), and
+    then stops.
+
+  ┌──────┬────────────────────────┬───────────────────────┐
+  │ draw │       naive term       │        RB term        │
+  ├──────┼────────────────────────┼───────────────────────┤
+  │ A    │ −log₂ ½ = 1            │ H₁ = 1                │
+  ├──────┼────────────────────────┼───────────────────────┤
+  │ B    │ 1 + −log₂(1/1024) = 11 │ H₁ + H₂ = 1 + 10 = 11 │
+  └──────┴────────────────────────┴───────────────────────┘
+
+  Both terms swing between 1 and 11 depending on the path, so RB gives no
+  variance reduction here. The per-step surprisal noise is zero here because
+  every token in a uniform distribution has the same surprisal. All the variance
+  comes from which path, and which length, was drawn. Long LLM continuations
+  are close to this case, and the data matches it.
+
+  The data
+
+  From the multi_news and agent runs:
+
+  ┌──────────────┬──────────────────┬───────────────┐
+  │              │ sd of naive term │ sd of RB term │
+  ├──────────────┼──────────────────┼───────────────┤
+  │ multi_news H │ 455 bits         │ 444 bits      │
+  ├──────────────┼──────────────────┼───────────────┤
+  │ agent H      │ 989 bits         │ 986 bits      │
+  └──────────────┴──────────────────┴───────────────┘
+
+  If RB removed the dependence on the path and length, the RB column would be
+  close to 0. It is almost as large as the naive one, and corr(naive, RB) is
+  0.998–0.999. That spread is the path and length variance that RB keeps.
+
+❯ explain this: RB isn't guaranteed to win at sequence level. RB KL on hotpotqa
+  comes out slightly worse (ratio 1.046). The Rao-Blackwell guarantee holds at
+  each step, but the summed term can have a negative covariance between the RB
+  part and the removed noise. So an RB SE that is slightly larger is
+  plausible, not a sign of a bug.
+
+● The claim is that Var(RB term) ≤ Var(naive term) holds at each single step but
+  can fail once the steps are summed. Below is the math, a concrete example
+  where RB loses badly, and a check against your hotpotqa data.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The math
+
+  Write the two per-draw terms as sums over steps:
+
+  s_t = per-step naive term      (−log p(y_t|…) for H;  log p_full(y_t|…) − log
+  p_comp(y_t|…) for KL)
+  k_t = E[ s_t | prefix y_<t ]   (the per-step entropy, or the per-step KL:
+  step_entropy / step_KL)
+  m_t = s_t − k_t                (the token-level noise RB removes; E[m_t |
+  prefix] = 0)
+
+  naive = Σ_t s_t = R + d,     R = Σ_t k_t  (RB term),     d = Σ_t m_t
+
+  Then
+
+  Var(naive) = Var(R) + Var(d) + 2·Cov(R, d)
+
+  For a single step, Cov(k_t, m_t) = 0, because k_t is fixed once the prefix is
+  known and m_t has mean zero given that prefix. That leaves Var(s_t) = Var(k_t)
+  + Var(m_t) ≥ Var(k_t). This is the Rao-Blackwell guarantee: conditioning can
+  only reduce variance.
+
+  For the sum, the cross terms Cov(k_u, m_t) appear:
+  - u ≤ t: zero, by the same argument. k_u depends only on tokens before step u,
+    so it is fixed given y_<t.
+  - u > t: generally not zero. The token drawn at step t (which sets m_t) is
+    part of the prefix for every later step, so it shapes the later k_u. In the
+    code that's literally _feed(model, cache, next_token, …), and the next
+    step_entropy or step_KL is computed from the result.
+
+  So R is not E[naive | some fixed information]. Each k_t conditions on a
+  different prefix, and the Rao-Blackwell theorem doesn't apply to the sum. If
+  the noise at step t is negatively correlated with the step terms that follow,
+  then 2·Cov(R, d) < 0. Once it falls below −Var(d), Var(R) > Var(naive) and RB
+  loses.
+
+  A toy case where RB loses
+
+  Step 1 picks token A with probability ¾ or STOP with probability ¼, so H₁ =
+  0.811 bits.
+  - After A, the next token is uniform over 4 options (2 bits), and then the
+    sequence stops deterministically.
+
+  ┌────────────┬──────┬─────────────────────┬────────────────────────┐
+  │    draw    │ prob │ naive = Σ surprisal │  RB = Σ step entropy   │
+  ├────────────┼──────┼─────────────────────┼────────────────────────┤
+  │ A, x, stop │ ¾    │ 0.415 + 2 = 2.415   │ 0.811 + 2 = 2.811      │
+  ├────────────┼──────┼─────────────────────┼────────────────────────┤
+  │ STOP       │ ¼    │ 2.000               │ 0.811                  │
+  ├────────────┼──────┼─────────────────────┼────────────────────────┤
+  │ mean       │      │ 2.311               │ 2.311 (same, unbiased) │
+  ├────────────┼──────┼─────────────────────┼────────────────────────┤
+  │ variance   │      │ 0.032               │ 0.750                  │
+  └────────────┴──────┴─────────────────────┴────────────────────────┘
+
+  The naive term barely varies. The likely path pays a small surprisal at step 1
+  plus 2 bits after it. The unlikely path pays a large surprisal at step 1 and
+  then stops. Those two effects cancel: m₁ is negative on the path whose future
+  entropy is large, so Cov(R, d) < 0. RB replaces the step-1 surprisal with its
+  average and so removes the term that was doing the cancelling. Its variance is
+  23 times larger.
+
+  Your hotpotqa data
+
+  I computed the decomposition per (task, config) from the stored draws, with N
+  = 1024. (Script:
+  /tmp/claude-4005818/-nobackup-proj-disk-large-pml-2025-storage-personal-gicepp
+  -Caching/c69e340b-31d5-4817-97dc-99f90b866aa0/scratchpad/cov_decomp.py.)
+
+  ┌────────┬────────┬──────────┬──────────────────────┐
+  │        │ groups │ RB worse │ groups with 2Cov < 0 │
+  ├────────┼────────┼──────────┼──────────────────────┤
+  │ H_seq  │ 34     │ 1        │ 2                    │
+  ├────────┼────────┼──────────┼──────────────────────┤
+  │ KL_seq │ 17     │ 14       │ 14                   │
+  └────────┴────────┴──────────┴──────────────────────┘
+
+  The worst KL group is task 10 at compressed@0.95:
+
+  Var(naive) = 3.73    Var(R) = 15.51    Var(d) = 29.58    2·Cov(R, d) = −41.36
+  → se_RB / se_naive = 2.04
+
+  In every group, RB is worse exactly when 2·Cov(R, d) < −Var(d), as the
+  decomposition predicts.
+
+  I understated this earlier. It isn't a slight effect in a few groups. For KL
+  on hotpotqa, RB is worse in 14 of 17 groups, by as much as 2×. For entropy it
+  is almost never worse. The plausible mechanism for KL: when full draws a token
+  the compressed model finds unlikely (large m_t), the compressed model then
+  has that token in its context and agrees more with full afterwards (smaller
+  later k_u). That's a negative correlation. I haven't verified this mechanism
+  directly.
+
+  What you can do about it
+
+  E[d] = 0, so any mix R + β·d is unbiased. β = 0 is RB and β = 1 is naive. The
+  variance-minimizing choice is:
+
+  β* = −Cov(R, d) / Var(d)
+
+  For task 10, β* = 41.36 / 2 / 29.58 ≈ 0.70. That mix has lower variance than
+  either estimator alone.
+
+  You could also report whichever estimator has the smaller empirical SE per
+  dataset. Either way, KL_seq_rb shouldn't be the default KL estimate just
+  because it's Rao-Blackwellized. I can add the β* estimator to
+  entropy_metrics.py if you want. You'd need to estimate β on separate draws (or
+  by cross-fitting) to keep the estimate exactly unbiased.
+
+❯ i don't get what mt is m_t = s_t − k_t                (the token-level noise
+  RB removes; E[m_t | prefix] = 0) adn i don't get what this means For a single
+  step, Cov(k_t, m_t) = 0, because k_t is fixed once the prefix is known and
+  m_t has mean zero given that prefix.
+
+● What m_t is
+
+  Fix one step t and one prefix. The model has a next-token distribution there.
+  Take this one:
+
+  ┌───────┬──────┬───────────────────┐
+  │ token │ prob │ surprisal −log₂ p │
+  ├───────┼──────┼───────────────────┤
+  │ a     │ 0.50 │ 1 bit             │
+  ├───────┼──────┼───────────────────┤
+  │ b     │ 0.25 │ 2 bits            │
+  ├───────┼──────┼───────────────────┤
+  │ c     │ 0.25 │ 2 bits            │
+  └───────┴──────┴───────────────────┘
+
+  - s_t is the surprisal of the token actually drawn: 1 if the draw is a, 2 if
+    it's b or c. It's random because it depends on which token came out. This is
+    what the naive estimator adds up (step_logp).
+  - k_t is the average surprisal under this distribution, i.e. the entropy:
+    0.5·1 + 0.25·2 + 0.25·2 = 1.5 bits. It doesn't depend on which token was
+    drawn, only on the distribution. This is what RB adds up (step_entropy).
+  - m_t = s_t − k_t is how much more (or less) surprising the drawn token was
+    than average:
+
+  ┌───────┬──────┬─────┬─────┬──────┐
+  │ drawn │ prob │ s_t │ k_t │ m_t  │
+  ├───────┼──────┼─────┼─────┼──────┤
+  │ a     │ 0.50 │ 1   │ 1.5 │ −0.5 │
+  ├───────┼──────┼─────┼─────┼──────┤
+  │ b     │ 0.25 │ 2   │ 1.5 │ +0.5 │
+  ├───────┼──────┼─────┼─────┼──────┤
+  │ c     │ 0.25 │ 2   │ 1.5 │ +0.5 │
+  └───────┴──────┴─────┴─────┴──────┘
+
+  So m_t is the luck of the draw at step t. The naive estimator includes it (s_t
+  = k_t + m_t). RB drops it and keeps only k_t.
+
+  E[m_t | prefix] = 0 says that, for a fixed prefix, this luck averages to zero:
+  0.5·(−0.5) + 0.25·(+0.5) + 0.25·(+0.5) = 0. That holds by construction, since
+  k_t is defined as the average of s_t. It's also why dropping m_t doesn't bias
+  RB: you remove something whose average is zero.
+
+  For KL it's the same idea. s_t is the log-ratio log p_full − log p_comp of the
+  drawn token. k_t is its average under p_full, which is step_KL. m_t is the
+  gap between the two.
+
+  Why Cov(k_t, m_t) = 0 at a single step
+
+  Across the N draws, the prefix at step t differs from draw to draw, so k_t
+  differs too. Say there are two possible prefixes:
+
+  - Prefix P1 (half the draws) gives the distribution above: k_t = 1.5, and m_t
+    ∈ {−0.5, +0.5, +0.5}.
+  - Prefix P2 (the other half) gives a near-deterministic distribution: k_t = 0,
+    and m_t = 0.
+
+  The covariance asks: when k_t is large, does m_t also tend to be large (or
+  small)?
+
+  - Among draws with prefix P1 (k_t = 1.5), m_t averages to 0.
+  - Among draws with prefix P2 (k_t = 0), m_t averages to 0.
+
+  Whatever value k_t takes, m_t averages to zero within that group. Knowing k_t
+  tells you nothing about m_t's average, so their covariance is zero. As a
+  calculation:
+
+  E[k_t · m_t] = ½ · 1.5 · E[m_t | P1]  +  ½ · 0 · E[m_t | P2]  =  ½ · 1.5 · 0
+  +  0  =  0
+  Cov(k_t, m_t) = E[k_t·m_t] − E[k_t]·E[m_t] = 0 − E[k_t]·0 = 0
+
+  "k_t is fixed once the prefix is known" means k_t is a constant inside each
+  group. "m_t has mean zero given that prefix" means the luck cancels inside
+  each group. Together they give zero covariance.
+
+  With zero covariance, the variances simply add at that step:
+
+  Var(s_t) = Var(k_t) + Var(m_t)    ≥    Var(k_t)
+
+  So at one step, RB always has variance at most that of naive. It removes
+  Var(m_t) and adds nothing back.
+
+  Where it breaks for the sum
+
+  m_t is the luck of token t, and token t becomes part of the prefix for every
+  later step. A later k_u (u > t) is computed from a prefix that includes that
+  token. So the luck at step t can push later k_u values up or down. In the toy
+  example from before, drawing the unlikely STOP (m₁ > 0) meant zero future
+  entropy, while drawing the likely A (m₁ < 0) meant 2 more bits of future
+  entropy.
+
+  So Cov(m_t, k_u) is zero for the same step but not for later steps. When those
+  later-step covariances are negative, the naive sum gets a cancellation that
+  RB loses. That is how RB KL ended up with the larger SE on hotpotqa.
+
+❯ <ide_opened_file>The user opened the file /nobackup/proj/disk/large-pml-2025-
+  storage/personal/gicepp/Caching/src/entropy_metrics.py in the IDE. This may
+  or may not be related to the current task.</ide_opened_file>
+
+❯ explain this more in depth with mat: m_t is the luck of token t, and token t
+  becomes part of the prefix for every later step. A later k_u (u > t) is
+  computed from a prefix that includes that token. So the luck at step t can
+  push later k_u values up or down. In the toy example from before, drawing the
+  unlikely STOP (m₁ > 0) meant zero future entropy, while drawing the likely A
+  (m₁ < 0) meant 2 more bits of future entropy.
+
+  So Cov(m_t, k_u) is zero for the same step but not for later steps. When
+  those later-step covariances are negative, the naive sum gets a cancellation
+  that RB loses. That is how RB KL ended up with the larger SE on hotpotqa.
+
+● I'll set up notation, derive one formula for exactly how much RB gains or
+  loses, then check it on the toy example.
+
+  Setup
+
+  For one draw y = (y_1, y_2, …):
+
+  s_t = naive per-step term       −log p(y_t | x, y_<t)            (or the
+  log-ratio, for KL)
+  k_t = RB per-step term          H(p(· | x, y_<t)) = E[s_t | y_<t]   (or
+  step_KL)
+  m_t = s_t − k_t                 the luck of token t
+
+  naive = Σ_t s_t = R + d,    R = Σ_t k_t,    d = Σ_t m_t
+
+  Two facts about what each quantity depends on do all the work:
+
+  - k_t depends only on y_<t, the tokens before step t. It is computed from the
+    distribution at step t, before token t is drawn.
+  - m_t depends on y_≤t, including token t, and averages to zero over token t
+    when the prefix is held fixed: E[m_t | y_<t] = 0.
+
+  The general identity is:
+
+  Var(naive) = Var(R) + Var(d) + 2·Cov(R, d)
+
+  So the RB gain is:
+
+  Var(naive) − Var(R) = Var(d) + 2·Cov(R, d)
+
+  RB wins if this is positive and loses if it is negative. The two terms are
+  computed below.
+
+  Term 1: Var(d) = Σ_t Var(m_t), always ≥ 0
+
+  Var(d) = Σ_t Var(m_t) + 2·Σ_{t<u} Cov(m_t, m_u)
+
+  For t < u, m_t depends only on y_≤t, which is part of y_<u. Hold y_<u fixed:
+  m_t is then a constant, and m_u averages to zero. So:
+
+  E[m_t · m_u] = E[ m_t · E[m_u | y_<u] ] = E[ m_t · 0 ] = 0
+
+  The lucks at different steps are uncorrelated, so Var(d) = Σ_t Var(m_t). This
+  is the noise RB removes, and it is always non-negative.
+
+  Term 2: Cov(R, d) = Σ_t Σ_u Cov(k_u, m_t), which has either sign
+
+  Since E[m_t] = 0, Cov(k_u, m_t) = E[k_u · m_t]. Split by whether u comes
+  before or after t.
+
+  Case u ≤ t (the RB term at or before the luck): zero.
+  k_u depends only on y_<u, which is part of y_<t. Hold y_<t fixed: k_u is
+  constant and m_t averages to zero.
+
+  E[k_u · m_t] = E[ k_u · E[m_t | y_<t] ] = 0
+
+  This is the single-step argument from before, extended to all earlier steps.
+
+  Case u > t (the RB term after the luck): no reason to be zero.
+  Now k_u depends on y_<u, and that includes token t. Both k_u and m_t are
+  functions of y_t, so they can move together. Holding the prefix fixed doesn't
+  help, because once y_<u is fixed, m_t is fixed too. There is no remaining
+  averaging to cancel it.
+
+  Group all future steps together by defining the expected remaining RB total
+  given the first t tokens:
+
+  g_t = E[ Σ_{u>t} k_u  |  y_≤t ]
+
+  For entropy, by the chain rule, this is exactly H(rest of the sequence | x,
+  y_≤t), the remaining entropy. For KL it is the remaining KL. Then:
+
+  Σ_{u>t} E[k_u · m_t] = E[ m_t · g_t ] = Cov(m_t, g_t)
+
+  Result
+
+  Putting the two terms together:
+
+  Var(naive) − Var(RB)  =  Σ_t  [ Var(m_t)  +  2·Cov(m_t, g_t) ]
+                                 ─────────     ────────────────
+                                 RB's gain      RB's loss when negative:
+                                 (noise         does a luckier-than-average
+  token
+                                  removed)      lead to less remaining entropy /
+  KL?
+
+  At each step t:
+  - Var(m_t): RB always removes the luck of token t. That is a gain.
+  - 2·Cov(m_t, g_t): what that luck was correlated with. In the naive sum, m_t
+    sits next to the future terms that token t caused. If surprising tokens (m_t
+    > 0) tend to be followed by little remaining entropy/KL (small g_t), the
+    covariance is negative, and m_t was cancelling variation in the future.
+    Removing m_t removes that cancellation.
+
+  RB loses whenever Σ_t 2·Cov(m_t, g_t) < −Σ_t Var(m_t).
+
+  Checked on the toy example
+
+  Step 1: A with probability ¾, STOP with probability ¼. k_1 = H_1 = 0.811 bits.
+  After A comes a uniform choice over 4 tokens (2 bits), then the sequence
+  stops.
+
+  ┌──────┬──────┬───────┬───────────────────┬─────────────────────────┐
+  │ draw │ prob │  s_1  │ m_1 = s_1 − 0.811 │ g_1 (remaining entropy) │
+  ├──────┼──────┼───────┼───────────────────┼─────────────────────────┤
+  │ A    │ ¾    │ 0.415 │ −0.396            │ 2                       │
+  ├──────┼──────┼───────┼───────────────────┼─────────────────────────┤
+  │ STOP │ ¼    │ 2.000 │ +1.189            │ 0                       │
+  └──────┴──────┴───────┴───────────────────┴─────────────────────────┘
+
+  E[m_1]          = ¾(−0.396) + ¼(1.189)        = 0              ✓
+  Var(m_1)        = ¾(0.157)  + ¼(1.414)        = 0.471
+  Cov(m_1, g_1)   = ¾(−0.396)(2) + ¼(1.189)(0)  = −0.594
+
+  Step 2 (after A): uniform, so every token's surprisal is 2 = k_2, and m_2 = 0.
+  It contributes 0.
+
+  Var(naive) − Var(RB) = 0.471 + 2(−0.594) = −0.717
+
+  Computing the variances directly from the earlier table gives 0.032 − 0.750 =
+  −0.718. The two agree up to rounding. In this example the unlikely STOP is
+  surprising (m_1 > 0) and ends the sequence (g_1 = 0). The likely A is
+  unsurprising (m_1 < 0) and leaves 2 bits to go. So m_1 and g_1 are negatively
+  correlated, and that is exactly what the naive estimator was using to stay
+  flat.
+
+  What this means for your hotpotqa KL
+
+  For KL, m_t > 0 means full drew a token whose log-ratio log p_full − log
+  p_comp was above that step's average. In other words, the compressed model
+  underrated it. A negative Cov(m_t, g_t) means that after such a token, the
+  remaining KL is smaller: once the token is in the context, the two models
+  agree more.
+
+  One plausible story: the compressed model's disagreement comes from evicted
+  context, for example a fact in the prompt it can no longer see. When full
+  emits a token carrying that fact, the compressed model now has it in its own
+  context and catches up. That would make the effect strongest at high
+  compression, which fits the worst groups all being compressed@0.95. This is a
+  hypothesis, not something I've verified.
+
+  The data does support the sign: 2·Cov(R, d) < 0 in 14 of 17 KL groups, and RB
+  loses in exactly those 14. To test the mechanism directly, you'd need the
+  per-step step_logp and step_KL along each draw, not just their sums. Then you
+  could estimate Cov(m_t, g_t) at each t and see whether it is concentrated at
+  answer-bearing tokens. The draws dump only stores the per-draw totals today.
+
+❯ can u modify the code to store Var(m_t) and Cov(m_t, g_t)'
+  ⎿  1 skill available
+
+● Claude Code can't use your Claude subscription, usually because a
+  payment is past due · Pay or renew at
+  https://claude.ai/settings/billing (if you just paid, try again
+  shortly), or use an Anthropic API key instead

@@ -3,7 +3,7 @@
 #SBATCH -J agent_unroll
 #SBATCH -p gpu
 #SBATCH --gpus 1
-#SBATCH -t 08:00:00
+#SBATCH -t 24:00:00
 #SBATCH  --output=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/logs/%x_%A_%a.out
 #SBATCH  --error=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/logs/%x_%A_%a.err
 #SBATCH --mail-type=BEGIN,END,FAIL,TIME_LIMIT_80
@@ -28,6 +28,7 @@ RUN_JOB_ID=${RUN_JOB_ID:?"set RUN_JOB_ID to the SLURM_ARRAY_JOB_ID of the benchm
 # Same dataset benchmark/agent_run.sh recorded against -- its image_name column points at
 # the arm64 build (ghcr.io/epoch-research/swe-bench.eval.arm64.<instance_id>) these nodes
 # need, not the x86_64-only images the upstream Docker Hub naming convention would give.
+TURN_STRIDE=1
 DATASET=$PROJ/data/verified_arm64_v5
 DATASET_SPLIT=test
 
@@ -83,7 +84,8 @@ for INSTANCE_ID in "${INSTANCE_IDS[@]}"; do
     TEST_COMMAND=$(cat "$SHARD/$INSTANCE_ID/eval_script.sh")
     IMAGE=${IMAGE_BY_INSTANCE[$INSTANCE_ID]}
 
-    OUT=./results/entropy_analysis/$MODEL_TAG/agent/lite_${RUN_JOB_ID}/shard_${SLURM_ARRAY_TASK_ID}/$INSTANCE_ID/$PRESS/sampled_prefill
+    # stride1/: apart from the earlier stride-5 run, whose unroll.csv this would otherwise resume
+    OUT=./results/entropy_analysis/$MODEL_TAG/agent/lite_${RUN_JOB_ID}/shard_${SLURM_ARRAY_TASK_ID}/$INSTANCE_ID/$PRESS/stride1/sampled_prefill
     mkdir -p "$OUT"
 
     python src/agent/agent_unroll.py \
@@ -102,7 +104,7 @@ for INSTANCE_ID in "${INSTANCE_IDS[@]}"; do
         -c environment.image=$IMAGE \
         -c environment.timeout=600 \
         --compression_ratios "[0.0, 0.25, 0.95]" \
-        --turn_stride 5 \
+        --turn_stride $TURN_STRIDE \
         --test_command "$TEST_COMMAND" \
         --swebench_dataset "$DATASET" \
         --swebench_split "$DATASET_SPLIT" \

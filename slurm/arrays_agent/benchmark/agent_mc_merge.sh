@@ -20,13 +20,14 @@ PROJ=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp
 #
 # One array task per benchmark/agent_run.sh shard (NOT per sub-batch):
 #   sbatch --array=0-24 --export=ALL,RUN_JOB_ID=<agent_run.sh job id> agent_mc_merge.sh
-# N_MC must be the pooled total the sub-batches were run with.
+# N_MC must be what the sub-batches were run with: for these disjoint runs the largest block
+# (64 -> 126 draws per config), not the pooled total.
 MODEL=Qwen/Qwen3-32B
 MODEL_TAG=qwen3_32b
 PRESS=snapkv
 RUN_JOB_ID=${RUN_JOB_ID:?"set RUN_JOB_ID to the SLURM_ARRAY_JOB_ID of the benchmark/agent_run.sh run"}
-N_MC=${N_MC:-256}
-TURN_STRIDE=5   # must match agent_unroll.sh and sampled_prefill_agent_array.sh
+N_MC=${N_MC:-64}   # largest disjoint block, as sampled_prefill_agent_array.sh
+TURN_STRIDE=1   # must match agent_unroll.sh and sampled_prefill_agent_array.sh
 
 echo "task $SLURM_ARRAY_TASK_ID: merge run=lite_$RUN_JOB_ID shard=$SLURM_ARRAY_TASK_ID n_mc=$N_MC"
 
@@ -46,7 +47,7 @@ mapfile -t INSTANCE_IDS < <(python src/output/split_shard_log.py "$SHARD")
 
 for INSTANCE_ID in "${INSTANCE_IDS[@]}"; do
     echo "=== instance $INSTANCE_ID ==="
-    BASE=./results/entropy_analysis/$MODEL_TAG/agent/lite_${RUN_JOB_ID}/shard_${SLURM_ARRAY_TASK_ID}/$INSTANCE_ID/$PRESS/sampled_prefill
+    BASE=./results/entropy_analysis/$MODEL_TAG/agent/lite_${RUN_JOB_ID}/shard_${SLURM_ARRAY_TASK_ID}/$INSTANCE_ID/$PRESS/stride1/sampled_prefill
     TRAJ=$SHARD/$INSTANCE_ID/agent_log.jsonl
     compgen -G "$BASE/mc_shards/mc*/records.csv" > /dev/null || { echo "no finished MC sub-batch under $BASE/mc_shards, skipping"; continue; }
     mkdir -p "$BASE/entropy"
@@ -62,6 +63,7 @@ for INSTANCE_ID in "${INSTANCE_IDS[@]}"; do
         --turn_stride $TURN_STRIDE \
         --compression_ratios "[0.0, 0.25, 0.95]" \
         --n_mc_samples $N_MC \
+        --is_mc_nested False \
         --merge_from "$BASE/mc_shards/mc*" \
         --ece_metric action_f1 \
         --compute_bertscore False \
