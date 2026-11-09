@@ -40,11 +40,15 @@ SRC_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC_DIR))
 
 from output.trajectory_plots import (  # noqa: E402
-    plot_action_kde, plot_actions_per_turn, plot_pattern_categories, plot_turns_and_tokens, plot_turns_histogram,
+    plot_action_kde, plot_actions_per_turn, plot_count_histogram, plot_pattern_categories, plot_recovery_probability,
+    plot_turns_and_tokens, plot_turns_histogram,
 )
 from agent.action_labeller import LABELLERS, Labeller, RuleBasedLabeller  # noqa: E402
 from agent.action_patterns import (  # noqa: E402
     CATEGORIES, category_frequencies, pattern_categories, pattern_table, window_patterns,
+)
+from agent.failed_edits import (  # noqa: E402
+    failed_edit_counts, failed_edit_turns, recovery_probability, recovery_runs, recovery_stats,
 )
 from agent.trajectory_settings import SettingsCheck  # noqa: E402
 from run_dir import config_label  # noqa: E402
@@ -246,20 +250,31 @@ def turns_histogram(table: pd.DataFrame) -> pd.DataFrame:
 FIG15_COLUMNS = ["task", "run", "shard", "k", "outcome", "n_turns", "total_tokens"]
 
 
-ACTION_COLUMNS = ["task", "run", "shard", "k", "config", "outcome", "turn", "command", "label", "action"]
+ACTION_COLUMNS = [
+    "task", "run", "shard", "k", "config", "outcome", "turn", "command", "returncode", "label", "is_edit", "failed_edit",
+    "action",
+]
 
 
 def action_table(trajectories: list[Trajectory], labeller: Labeller) -> pd.DataFrame:
     """`actions.csv`: one row per action of every trajectory -- each turn from k, numbered from 0,
     then the Exit action (at turn n_turns) when the agent did not submit. `label` is the
-    labeller's; `action` is what the figures use (see `group_rare_actions`)."""
+    labeller's; `is_edit` / `failed_edit` mark its edits and Failed edits (`failed_edits`);
+    `action` is what the figures use (see `group_rare_actions`)."""
     rows = []
     for t in trajectories:
         identity = {"task": t.task, "run": t.run, "shard": t.shard, "k": t.k, "config": t.config, "outcome": t.outcome}
-        for i, turn in enumerate(t.turns):
-            rows.append({**identity, "turn": i, "command": turn.command, "label": labeller.label(turn.command)})
+        labels = [labeller.label(turn.command) for turn in t.turns]
+        failed = failed_edit_turns(
+            labels, [turn.returncode for turn in t.turns], [turn.observation for turn in t.turns],
+            [turn.command for turn in t.turns], labeller.edit_labels,
+        )
+        for i, (turn, label) in enumerate(zip(t.turns, labels)):
+            rows.append({**identity, "turn": i, "command": turn.command, "returncode": turn.returncode, "label": label,
+                         "is_edit": label in labeller.edit_labels, "failed_edit": i in failed})
         if t.exit_action is not None:
-            rows.append({**identity, "turn": len(t.turns), "command": "", "label": t.exit_action})
+            rows.append({**identity, "turn": len(t.turns), "command": "", "returncode": None, "label": t.exit_action,
+                         "is_edit": False, "failed_edit": False})
     return pd.DataFrame(rows, columns=ACTION_COLUMNS[:-1])
 
 
@@ -364,6 +379,20 @@ def _write_pattern_outputs(
     plot_pattern_categories(fig16, configs, CATEGORIES, n_trajectories, out_dir / "fig16_pattern_categories.png")
 
 
+def _write_failed_edit_outputs(actions: pd.DataFrame, configs: list[str], out_dir: Path) -> None:
+    """Fig 19, the recovery runs and statistics, and Fig 20, each with its CSV."""
+    fig19 = failed_edit_counts(actions, TRAJECTORY_KEY)
+    fig19.to_csv(out_dir / "fig19_failed_edits.csv", index=False)
+    plot_count_histogram(fig19, "n_failed_edits", configs, "failed edits", "Fig 19: failed edits per trajectory",
+                         out_dir / "fig19_failed_edits.png")
+    runs = recovery_runs(actions, TRAJECTORY_KEY)
+    runs.to_csv(out_dir / "recovery_runs.csv", index=False)
+    recovery_stats(actions, runs, TRAJECTORY_KEY).to_csv(out_dir / "recovery.csv", index=False)
+    fig20 = recovery_probability(runs)
+    fig20.to_csv(out_dir / "fig20_recovery_probability.csv", index=False)
+    plot_recovery_probability(fig20, configs, out_dir / "fig20_recovery_probability.png")
+
+
 def analyse(
     results_root: Path, model: str, press: str, mode: str, labellers: Optional[list[Labeller]] = None, top_n: int = 15,
     min_pattern_count: int = 2,
@@ -396,6 +425,7 @@ def analyse(
         actions.to_csv(labeller_dir / "actions.csv", index=False)
         _write_action_figures(actions, configs, table, labeller_dir)
         _write_pattern_outputs(actions, configs, table, labeller, min_pattern_count, labeller_dir)
+        _write_failed_edit_outputs(actions, configs, labeller_dir)
     return out_dir
 
 

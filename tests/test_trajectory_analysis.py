@@ -497,3 +497,71 @@ def test_patterns_use_the_labels_not_the_top_n_grouping(tmp_path):
         "ls -> ls -> ls", "find -> cat -> echo",
     }
     assert set(categories(out_dir)) == {"ls -> ls -> ls", "find -> cat -> echo"}
+
+
+def failed_edits(out_dir):
+    actions = pd.read_csv(out_dir / "first_word" / "actions.csv")
+    return {k: [int(t) for t in group.loc[group["failed_edit"], "turn"]] for k, group in actions.groupby("k")}
+
+
+def test_an_edit_that_exits_nonzero_is_a_failed_edit(tmp_path):
+    make_task(tmp_path, [branch(0, 0.0, calls=[
+        turn("edit a.py", returncode=1), turn("ls", returncode=2), turn("edit a.py", returncode=0), submit(),
+    ])])
+    assert failed_edits(analyse_labelled(tmp_path)) == {0: [0]}  # ls exits nonzero but is not an edit
+
+
+def syntax_error(path, error="SyntaxError: invalid syntax"):
+    return f'Traceback (most recent call last):\n  File "/testbed/run.py", line 1, in <module>\n    import pkg\n  File "{path}", line 5\n    def f(\n         ^\n{error}\n'
+
+
+def test_a_traceback_blames_the_most_recent_edit_to_the_file_it_names(tmp_path):
+    make_task(tmp_path, [
+        branch(0, 0.0, calls=[
+            turn("edit pkg/a.py"), turn("edit pkg/b.py"), turn("edit pkg/a.py"),
+            turn("python run.py", returncode=1, output=syntax_error("/testbed/pkg/a.py")),
+            turn("edit pkg/a.py"),  # after the traceback: not blamed
+            submit(),
+        ]),
+        branch(2, 0.0, prefix_commands=["edit pkg/c.py", "ls"], calls=[
+            turn("edit pkg/b.py"),
+            # names a file edited only before k (in the replayed prefix): nothing to blame
+            turn("python run.py", returncode=1, output=syntax_error("/testbed/pkg/c.py", "IndentationError: unexpected indent")),
+            submit(),
+        ]),
+        branch(3, 0.0, calls=[
+            # the edit's own output already shows the error in the file it wrote
+            turn("edit d.py && python d.py", output=syntax_error("d.py", "IndentationError: expected an indented block")),
+            submit(),
+        ]),
+    ])
+    assert failed_edits(analyse_labelled(tmp_path)) == {0: [2], 2: [], 3: [0]}
+
+
+def test_recoveries_and_unsuccessful_recoveries_are_counted(tmp_path):
+    bad, good = (lambda f: turn(f"edit {f}", returncode=1)), (lambda f: turn(f"edit {f}"))
+    make_task(tmp_path, [
+        # a run of 2 recovered by a successful edit; a run of 1 followed by a non-edit
+        branch(0, 0.0, calls=[bad("a"), bad("a"), good("a"), turn("ls"), bad("b"), turn("ls"), submit()]),
+        # a run of 3 that the Exit action ends
+        branch(1, 0.0, calls=[bad("a"), bad("a"), bad("a")], exit_status="LimitsExceeded"),
+        branch(2, 0.0, calls=[good("a"), submit()]),
+    ])
+    labeller_dir = analyse_labelled(tmp_path) / "first_word"
+    runs = pd.read_csv(labeller_dir / "recovery_runs.csv")
+    assert sorted(runs[["k", "start_turn", "length", "recovered"]].itertuples(index=False, name=None)) == [
+        (0, 0, 2, True), (0, 4, 1, False), (1, 0, 3, False),
+    ]
+    stats = pd.read_csv(labeller_dir / "recovery.csv").set_index(["config", "outcome"]).loc[("full", "non-resolved")]
+    assert stats[["n_trajectories", "n_failed_edits", "n_runs", "n_recovered", "n_unsuccessful"]].tolist() == [3, 6, 3, 1, 2]
+    assert stats["mean_run_length"] == 2.0 and stats["max_run_length"] == 3
+
+    fig19 = pd.read_csv(labeller_dir / "fig19_failed_edits.csv")
+    assert sorted(fig19.itertuples(index=False, name=None)) == [("full", "non-resolved", 0, 1), ("full", "non-resolved", 3, 2)]
+    fig20 = pd.read_csv(labeller_dir / "fig20_recovery_probability.csv")
+    # after the n-th failure in a row, is the next action a successful edit? Runs (2, recovered), (1, not), (3, not):
+    # n=1: 3 runs reached it, none recovered right after one failure; n=2: 2 reached it, the run of 2 recovered then
+    assert list(fig20[["n", "n_runs", "n_recovered"]].itertuples(index=False, name=None)) == [(1, 3, 0), (2, 2, 1), (3, 1, 0)]
+    assert fig20["p_recovered"].tolist() == pytest.approx([0.0, 1 / 2, 0.0])
+    for fig in ("fig19_failed_edits", "fig20_recovery_probability"):
+        assert (labeller_dir / f"{fig}.png").exists()

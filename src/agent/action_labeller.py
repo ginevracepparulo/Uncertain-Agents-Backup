@@ -175,7 +175,8 @@ class RuleBasedLabeller:
     """
 
     name = "rule_based"
-    edit_labels = frozenset({"sed_edit", "write_file"})
+    # `patch` applies a diff in place: an edit, though it has no override of its own.
+    edit_labels = frozenset({"sed_edit", "write_file", "patch"})
 
     def label(self, command: str) -> str:
         simple = [(c, _strip_wrappers(c.words)) for c in split_command(command)]

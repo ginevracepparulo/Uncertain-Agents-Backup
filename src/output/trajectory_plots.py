@@ -15,6 +15,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.ticker import MaxNLocator  # noqa: E402
 import pandas as pd  # noqa: E402
 
 OUTCOMES = ("resolved", "non-resolved")
@@ -22,8 +23,14 @@ OUTCOME_COLORS = {"resolved": "tab:green", "non-resolved": "tab:red"}
 
 
 def plot_turns_histogram(counts: pd.DataFrame, configs: list[str], path: Path) -> None:
-    """Fig 14: trajectories per number of turns, one panel per Config on shared axes, resolved
-    and non-resolved side by side. `counts` has config, outcome, n_turns, n_trajectories."""
+    """Fig 14: trajectories per number of turns. See `plot_count_histogram`."""
+    plot_count_histogram(counts, "n_turns", configs, "turns from branch point", "Fig 14: turns per trajectory", path)
+
+
+def plot_count_histogram(counts: pd.DataFrame, value: str, configs: list[str], xlabel: str, title: str, path: Path) -> None:
+    """Trajectories per value of `value` (Figs 14 and 19), one panel per Config on shared axes,
+    resolved and non-resolved side by side. `counts` has config, outcome, `value` and
+    n_trajectories."""
     panels = configs or ["no graded trajectories"]
     fig, axes = plt.subplots(1, len(panels), sharex=True, sharey=True, figsize=(4 * len(panels), 3.5), squeeze=False)
     width = 0.4
@@ -31,13 +38,13 @@ def plot_turns_histogram(counts: pd.DataFrame, configs: list[str], path: Path) -
         in_config = counts[counts["config"] == config]
         for offset, outcome in zip((-width / 2, width / 2), OUTCOMES):
             group = in_config[in_config["outcome"] == outcome]
-            ax.bar(group["n_turns"] + offset, group["n_trajectories"], width=width, color=OUTCOME_COLORS[outcome],
+            ax.bar(group[value] + offset, group["n_trajectories"], width=width, color=OUTCOME_COLORS[outcome],
                    label=f"{outcome} (n={int(group['n_trajectories'].sum())})")
         ax.set_title(f"{config} (n={int(in_config['n_trajectories'].sum())})", fontsize="medium")
-        ax.set_xlabel("turns from branch point")
+        ax.set_xlabel(xlabel)
         ax.legend(fontsize="small")
     axes[0][0].set_ylabel("trajectories")
-    fig.suptitle("Fig 14: turns per trajectory", fontsize="medium")
+    fig.suptitle(title, fontsize="medium")
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
@@ -158,5 +165,32 @@ def plot_pattern_categories(
     fig.legend(handles, order, loc="center right", fontsize="small")
     fig.suptitle("Fig 16: pattern categories per 3-turn window (n patterns above each bar)", fontsize="medium")
     fig.tight_layout(rect=(0, 0, 0.82, 1))
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def plot_recovery_probability(probability: pd.DataFrame, configs: list[str], path: Path) -> None:
+    """Fig 20: P(successful edit | at least n consecutive Failed edits) against n, one panel per
+    Config on shared axes, a line per outcome, each point labelled with its number of runs and
+    each panel titled with its runs of failed edits (n at n = 1)."""
+    panels = configs or ["no graded trajectories"]
+    fig, axes = plt.subplots(1, len(panels), sharex=True, sharey=True, figsize=(4 * len(panels), 3.5), squeeze=False)
+    for ax, config in zip(axes[0], panels):
+        in_config = probability[probability["config"] == config]
+        for outcome in OUTCOMES:
+            group = in_config[in_config["outcome"] == outcome]
+            ax.plot(group["n"], group["p_recovered"], marker="o", color=OUTCOME_COLORS[outcome],
+                    label=f"{outcome} (runs={int(group['n_runs'].iloc[0]) if len(group) else 0})")
+            for n, p, runs in zip(group["n"], group["p_recovered"], group["n_runs"]):
+                ax.annotate(str(runs), (n, p), textcoords="offset points", xytext=(0, 5), ha="center", fontsize="xx-small")
+        first = in_config[in_config["n"] == 1]
+        ax.set_title(f"{config} (runs={int(first['n_runs'].sum())})", fontsize="medium")
+        ax.set_xlabel("n consecutive failed edits")
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.set_ylim(-0.05, 1.1)
+        ax.legend(fontsize="small")
+    axes[0][0].set_ylabel("P(next action is a successful edit)")
+    fig.suptitle("Fig 20: recovery after n consecutive failed edits (runs per point)", fontsize="medium")
+    fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)

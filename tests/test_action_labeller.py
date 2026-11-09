@@ -75,8 +75,8 @@ def test_overrides_give_the_b3_actions_their_own_labels(command, label):
     assert LABELLER.label(command) == label
 
 
-def test_sed_edit_and_write_file_are_the_edit_labels():
-    assert LABELLER.edit_labels == {"sed_edit", "write_file"}
+def test_sed_edit_write_file_and_patch_are_the_edit_labels():
+    assert LABELLER.edit_labels == {"sed_edit", "write_file", "patch"}
     assert LABELLER.name == "rule_based"
 
 
@@ -99,3 +99,7 @@ def test_command_substitutions_subshells_and_shell_scripts(command, label):
 ])
 def test_a_command_that_only_sets_environment_variables_is_stripped_like_cd(command, label):
     assert LABELLER.label(command) == label
+
+
+def test_patch_with_a_heredoc_is_labelled_patch():
+    assert LABELLER.label("patch ./astropy/io/fits/diff.py <<EOF\n--- a/diff.py\n+++ b/diff.py\nEOF") == "patch"
