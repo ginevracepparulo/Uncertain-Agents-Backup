@@ -7,10 +7,13 @@ rollouts): synthetic source trees in `tmp_path` with the real on-disk layout, th
 tables the analysis writes. No model, GPU or network.
 """
 
+import json
+
 import pandas as pd
 import pytest
 
 from agent.trajectory_analysis import analyse
+from agent.trajectory_settings import SettingsMismatch
 from trajectory_trees import branch, make_task, retry, submit, turn
 
 
@@ -160,3 +163,117 @@ def test_tasks_csv_keeps_a_column_for_a_config_with_no_graded_rollouts(tmp_path)
     make_task(tmp_path, [branch(0, 0.0), branch(0, 0.95, resolved=None)])
     tasks = pd.read_csv(analyse_slice(tmp_path) / "tasks.csv")
     assert list(tasks["rollouts_compressed@0.95"]) == [0]
+
+
+def settings(out_dir):
+    return json.loads((out_dir / "settings.json").read_text())
+
+
+def test_two_runs_with_identical_settings_are_merged(tmp_path):
+    make_task(tmp_path, [branch(0, 0.0)], run="run_a", task="repo__repo-1", git_commit="aaa111")
+    make_task(tmp_path, [branch(5, 0.25)], run="run_b", task="repo__repo-2", git_commit="bbb222")
+    out_dir = analyse_slice(tmp_path)
+    assert list(zip(*[pd.read_csv(out_dir / "tasks.csv")[c] for c in ("task", "run")])) == [
+        ("repo__repo-1", "run_a"), ("repo__repo-2", "run_b"),
+    ]
+    assert settings(out_dir)["git_commit"] == {"run_a": ["aaa111"], "run_b": ["bbb222"]}
+
+
+@pytest.mark.parametrize("difference, field_name, values", [
+    ({"recorded": {"agent": {"system_template": "Be terse."}}}, "agent.system_template", ("You are a helpful assistant.", "Be terse.")),
+    ({"recorded": {"model": {"temperature": 0.6}}}, "model.temperature", ("1.0", "0.6")),
+    ({"recorded": {"environment": {"timeout": 60}}}, "environment.timeout", ("120", "60")),
+    ({"args": {"turn_stride": 10}}, "args.turn_stride", ("5", "10")),
+    ({"config_spec": ["swebench_backticks.yaml", "model.model_class=mini_swe_agent_model.KVPressLocalModel",
+                      "model.press_name=snapkv", "model.temperature=1.0", "environment.timeout=600"]},
+     "config_spec.files", ("hpc.yaml",)),
+])
+def test_a_checked_setting_that_differs_between_runs_is_an_error(tmp_path, difference, field_name, values):
+    make_task(tmp_path, [branch(0, 0.0)], run="run_a")
+    make_task(tmp_path, [branch(0, 0.0)], run="run_b", **difference)
+    with pytest.raises(SettingsMismatch) as error:
+        analyse_slice(tmp_path)
+    message = str(error.value)
+    assert repr(field_name) in message
+    assert all(value in message for value in values)
+    assert "/run_a/" in message and "/run_b/" in message  # where each value came from
+
+
+def test_a_branch_config_that_differs_between_tasks_is_an_error(tmp_path):
+    make_task(tmp_path, [branch(0, 0.0)], task="repo__repo-1")
+    make_task(tmp_path, [branch(0, 0.0, config={"model": {"top_p": 0.9}})], task="repo__repo-2")
+    with pytest.raises(SettingsMismatch, match=r"'model\.top_p'.*1\.0.*0\.9"):
+        analyse_slice(tmp_path)
+
+
+@pytest.mark.parametrize("difference, pattern", [
+    ({"log_fields": {"n_sink": 8}}, r"'n_sink'.*4.*8.*model_log\.jsonl"),
+    ({"log_fields": {"press_name": "streaming_llm"}}, r"'press_name'.*snapkv.*streaming_llm.*model_log\.jsonl"),
+    ({"log_fields": {"decoding_compression_interval": 4}}, r"'decoding_compression_interval'.*None.*4"),
+    ({"config": {"model": {"n_sink": 8}}}, r"'n_sink'.*4.*8"),
+])
+def test_compression_settings_that_disagree_with_the_model_log_are_an_error(tmp_path, difference, pattern):
+    make_task(tmp_path, [branch(0, 0.25, calls=[turn("ls"), submit()], **difference)])
+    with pytest.raises(SettingsMismatch, match=pattern):
+        analyse_slice(tmp_path)
+
+
+def test_a_compression_override_in_config_spec_that_disagrees_with_the_model_log_is_an_error(tmp_path):
+    spec = ["swebench_backticks.yaml", "hpc.yaml", "model.press_name=snapkv", "model.decoding_target_size=512"]
+    make_task(tmp_path, [branch(0, 0.25, log_fields={"decoding_target_size": 256})], config_spec=spec)
+    with pytest.raises(SettingsMismatch, match=r"'decoding_target_size'.*512.*config\.json.*256.*model_log\.jsonl"):
+        analyse_slice(tmp_path)
+
+
+def test_a_branch_ratio_outside_the_run_ratio_list_is_an_error(tmp_path):
+    make_task(tmp_path, [branch(0, 0.5)])
+    with pytest.raises(SettingsMismatch, match=r"0\.5.*compression_ratios"):
+        analyse_slice(tmp_path)
+
+
+def test_a_model_log_with_a_nonzero_ratio_after_the_first_turn_is_an_error(tmp_path):
+    make_task(tmp_path, [branch(0, 0.25, calls=[turn("ls"), turn("cat a"), submit()], later_log_ratio=0.25)])
+    with pytest.raises(SettingsMismatch, match=r"turn 1 ran at ratio 0\.25"):
+        analyse_slice(tmp_path)
+
+
+def test_a_branch_step_limit_must_be_the_recorded_limit_minus_k(tmp_path):
+    make_task(tmp_path, [branch(5, 0.0), branch(10, 0.0, step_limit=30)])  # recorded limit 30: 30 - 10 = 20
+    with pytest.raises(SettingsMismatch, match=r"turn010_ratio0\.0.*step_limit 30.*20"):
+        analyse_slice(tmp_path)
+
+
+def test_a_fixed_step_limit_applies_to_every_branch(tmp_path):
+    make_task(tmp_path, [branch(5, 0.0), branch(10, 0.25)], args={"step_limit": 8})
+    analyse_slice(tmp_path)  # 8 at every k: no error
+    make_task(tmp_path, [branch(5, 0.0, step_limit=25)], args={"step_limit": 8}, task="repo__repo-2")
+    with pytest.raises(SettingsMismatch, match=r"step_limit 25.*gives 8"):
+        analyse_slice(tmp_path)
+
+
+def test_excluded_fields_may_differ_between_runs(tmp_path):
+    make_task(tmp_path, [branch(0, 0.0)], run="run_a")
+    make_task(tmp_path, [branch(0, 0.0)], run="run_b", task="repo__repo-2", git_commit="other", timestamp="2027", args={
+        "n_mc_samples": 64, "mc_batch_size": 8, "convergence_grid": "[1, 2]", "entropy_max_new_tokens": 100,
+        "compute_sequence_KL": False, "category_model": "llm", "ece_metric": "f1", "n_ece_bins": 10, "fig_format": "pdf",
+    }, recorded={"model": {"compression_ratio": 0.5}})
+    analyse_slice(tmp_path)  # task fields (image, test_command, paths) differ too: no error
+
+
+def test_the_recorded_and_rollout_environment_timeouts_may_differ(tmp_path):
+    make_task(tmp_path, [branch(0, 0.0)])  # recorded timeout 120, rollouts 600
+    out = settings(analyse_slice(tmp_path))
+    assert out["recorded"]["environment.timeout"] == 120
+    assert out["rollout"]["branch.environment.timeout"] == 600
+
+
+def test_settings_json_holds_the_merged_settings_without_entropy_only_args(tmp_path):
+    make_task(tmp_path, [branch(0, 0.0)])
+    out = settings(analyse_slice(tmp_path))
+    assert out["rollout"]["args.turn_stride"] == 5
+    assert out["rollout"]["config_spec.model.press_name"] == "snapkv"
+    assert out["recorded"]["model.n_sink"] == 4
+    keys = set(out["recorded"]) | set(out["rollout"])
+    for entropy_only in ("n_mc_samples", "mc_batch_size", "mc_auto_batch", "convergence_grid", "entropy_max_new_tokens",
+                         "compute_sequence_KL", "category_model", "ece_metric", "n_ece_bins", "fig_format"):
+        assert f"args.{entropy_only}" not in keys

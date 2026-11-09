@@ -56,6 +56,10 @@ class Branch:
     resolved: Optional[bool] = False  # None: no tests_status.json (ungraded)
     infra_failure: bool = False
     log_ratio: Optional[float] = None  # ratio on the model log's first line; default: `ratio`
+    later_log_ratio: float = 0.0  # ratio on every later line of the model log
+    log_fields: dict = field(default_factory=dict)  # overrides on every model-log line, e.g. {"n_sink": 8}
+    config: dict = field(default_factory=dict)  # overrides merged into the branch traj.json's info.config
+    step_limit: Optional[int] = None  # the branch's agent.step_limit; default: the step-limit rule
 
 
 def branch(k: int, ratio: float, calls: Optional[list] = None, **kwargs) -> Branch:
@@ -76,17 +80,57 @@ def _prefix_messages(k: int) -> list[dict]:
     return messages
 
 
-def _write_branch(task_dir: Path, b: Branch) -> None:
+RECORDED_STEP_LIMIT = 30
+
+
+def merged(base: dict, overrides: dict) -> dict:
+    """`base` with `overrides` merged in, nested dicts key by key."""
+    out = dict(base)
+    for key, value in overrides.items():
+        out[key] = merged(out[key], value) if isinstance(value, dict) and isinstance(out.get(key), dict) else value
+    return out
+
+
+def model_config() -> dict:
+    return {
+        "model_name": "Test/Model", "press_name": "snapkv", "n_sink": 4, "decoding_compression_interval": None,
+        "compression_ratio": 0.0, "do_sample": True, "temperature": 1.0, "top_p": 1.0,
+    }
+
+
+def recorded_config(task: str) -> dict:
+    """The recorded episode's `info.config`, as mini saves it."""
+    return {
+        "agent": {"system_template": "You are a helpful assistant.", "instance_template": "{{task}}",
+                  "step_limit": RECORDED_STEP_LIMIT, "cost_limit": 0.0, "output_path": None},
+        "environment": {"image": f"docker://swe-bench.eval.{task}", "cwd": "/testbed", "timeout": 120},
+        "model": model_config(),
+        "agent_type": "minisweagent.run.benchmarks.utils.common.ProgressTrackingAgent",
+        "model_type": "mini_swe_agent_model.KVPressLocalModel",
+    }
+
+
+def branch_config(task: str, branch_dir: Path, step_limit: int) -> dict:
+    """A branch's `info.config`: the rollout's resolved config (the env timeout differs from the
+    recording's on purpose), saved after the agent reset the ratio to 0.0."""
+    config = recorded_config(task)
+    config["agent"].update(step_limit=step_limit, output_path=str(branch_dir / "agent.traj.json"))
+    config["environment"]["timeout"] = 600
+    config["agent_type"] = "__main__.BranchAgent"
+    return config
+
+
+def _write_branch(task_dir: Path, b: Branch, task: str, fixed_step_limit: Optional[int]) -> None:
     branch_dir = task_dir / "branches" / f"turn{b.k:03d}_ratio{b.ratio}"
     branch_dir.mkdir(parents=True)
     prefix = _prefix_messages(b.k)
     messages = list(prefix)
     log = []
     for i, call in enumerate(b.calls):
-        ratio = (b.ratio if b.log_ratio is None else b.log_ratio) if i == 0 else 0.0
+        ratio = (b.ratio if b.log_ratio is None else b.log_ratio) if i == 0 else b.later_log_ratio
         log.append({
             "turn": i, "model_name": "Test/Model", "press_name": "snapkv", "compression_ratio": ratio,
-            "n_sink": 4, "decoding_compression_interval": None,
+            "n_sink": 4, "decoding_compression_interval": None, **b.log_fields,
             "messages": list(messages),
             "completion": f"completion {i}", "completion_ids": list(range(call.completion_length)),
             "prompt_length": call.prompt_length, "cache_seq_length": call.prompt_length, "finish_reason": "stop",
@@ -101,12 +145,15 @@ def _write_branch(task_dir: Path, b: Branch) -> None:
             messages.append({"role": "user", "content": f"<returncode>{call.returncode}</returncode>\n<output>\n{call.output}</output>",
                              "extra": {"raw_output": call.output, "returncode": call.returncode, "exception_info": ""}})
     messages.append({"role": "exit", "content": "", "extra": {"exit_status": b.exit_status, "submission": ""}})
+    if b.step_limit is not None:
+        step_limit = b.step_limit
+    else:
+        step_limit = fixed_step_limit if fixed_step_limit is not None else RECORDED_STEP_LIMIT - b.k
     (branch_dir / "model_log.jsonl").write_text("".join(json.dumps(entry) + "\n" for entry in log))
     traj = {
         "info": {
             "model_stats": {"instance_cost": 0.0, "api_calls": len(b.calls)},
-            # saved after the agent resets the ratio: never the branch ratio
-            "config": {"model": {"compression_ratio": 0.0}, "agent": {"step_limit": 25}},
+            "config": merged(branch_config(task, branch_dir, step_limit), b.config),
             "mini_version": "2.4.1", "exit_status": b.exit_status, "submission": "",
             "branch": {"task_id": str(b.k), "ratio": b.ratio},
         },
@@ -124,19 +171,44 @@ def _write_branch(task_dir: Path, b: Branch) -> None:
 def make_task(
     root: Path, branches: list[Branch], *, model: str = "test_model", run: str = "run_a", shard: str = "shard_0",
     task: str = "repo__repo-1", press: str = "snapkv", mode: str = "sampled_prefill",
-    regraded: Optional[dict] = None,
+    regraded: Optional[dict] = None, args: Optional[dict] = None, config_spec: Optional[list] = None,
+    recorded: Optional[dict] = None, git_commit: str = "abc123", timestamp: str = "2026-10-19T10:51:34+00:00",
 ) -> Path:
-    """Writes one task folder under `root/entropy_analysis/...` and returns it. `regraded` maps
-    (k, ratio) to the regraded `resolved` verdict, written as the task's `resolved.csv`."""
+    """Writes one task folder under `root/entropy_analysis/...`, and the recorded episode it
+    branches from under `root/agent_runs/...`; returns the task folder.
+
+    `regraded` maps (k, ratio) to the regraded `resolved` verdict, written as the task's
+    `resolved.csv`. `args` (config.json's rollout args), `config_spec` and `recorded` (the
+    recorded `info.config`) override the defaults, which are the same for every task."""
     task_dir = root / "entropy_analysis" / model / "agent" / run / shard / task / press / mode
     task_dir.mkdir(parents=True)
+    recording_dir = root / "agent_runs" / model / run / shard / task
+    recording_dir.mkdir(parents=True)
+    (recording_dir / "agent_log.jsonl").write_text("")
+    (recording_dir / f"{task}.traj.json").write_text(json.dumps(
+        {"info": {"config": merged(recorded_config(task), recorded or {})}, "messages": []}
+    ))
+    run_args = merged({
+        "trajectory_path": str(recording_dir / "agent_log.jsonl"),
+        "config_spec": config_spec if config_spec is not None else [
+            "swebench_backticks.yaml", "hpc.yaml", "model.model_class=mini_swe_agent_model.KVPressLocalModel",
+            f"model.press_name={press}", "model.temperature=1.0", f"environment.image=docker://swe-bench.eval.{task}",
+            "environment.timeout=600",
+        ],
+        "test_command": f"run the tests of {task}", "swebench_dataset": "/data/verified", "swebench_split": "test",
+        "instance_id": task, "output_dir": str(task_dir), "compression_ratios": "[0.0, 0.25, 0.95]",
+        "step_limit": None, "n_samples": None, "turn_stride": 5, "task": "", "fig_format": "png",
+        # entropy-only
+        "n_mc_samples": 0, "mc_batch_size": None, "mc_auto_batch": True, "convergence_grid": None,
+        "entropy_max_new_tokens": None, "compute_sequence_KL": True, "category_model": None,
+        "ece_metric": "action_f1", "n_ece_bins": 5,
+    }, args or {})
     (task_dir / "config.json").write_text(json.dumps({
-        "args": {"trajectory_path": f"/recordings/{task}/{task}.traj.json", "instance_id": task,
-                 "compression_ratios": "[0.0, 0.25, 0.95]"},
-        "git_commit": "abc123",
+        "args": run_args, "command": f"python src/agent/agent_unroll.py --instance_id {task}",
+        "git_commit": git_commit, "timestamp_utc": timestamp,
     }))
     for b in branches:
-        _write_branch(task_dir, b)
+        _write_branch(task_dir, b, task, run_args["step_limit"])
     if regraded is not None:
         rows = ["task_id,ratio,test_exit_code,tests_passed,resolved,success"]
         rows += [f"{k},{ratio},1,{verdict},{verdict},{verdict}" for (k, ratio), verdict in regraded.items()]

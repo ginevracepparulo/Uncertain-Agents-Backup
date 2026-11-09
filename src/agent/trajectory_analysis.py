@@ -12,7 +12,9 @@ For one model, press and `{regime}_{eviction}` mode it finds every task under
 
 and builds one Trajectory per (task, Config, k) from each branch `branches/turn{k:03d}_ratio{r}/`:
 the turns from the Branch point on (numbered from 0 at k), the format-error retries counted
-apart, the exit status, the total tokens and the verdict. Only graded rollouts are kept.
+apart, the exit status, the total tokens and the verdict. Only graded rollouts are kept. Runs and tasks
+are pooled only when their settings match (`trajectory_settings`); the merged settings and each
+run's `git_commit` go to `settings.json`.
 Outputs go to `{results_root}/trajectory_analysis/{model}/{press}/{mode}/`.
 
     python src/agent/trajectory_analysis.py --results_root results --model qwen3_32b \\
@@ -32,6 +34,7 @@ SRC_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC_DIR))
 
 from output.trajectory_plots import plot_turns_and_tokens, plot_turns_histogram  # noqa: E402
+from agent.trajectory_settings import SettingsCheck  # noqa: E402
 from run_dir import config_label  # noqa: E402
 
 
@@ -106,21 +109,13 @@ def _graded_verdict(branch_dir: Path, regraded: dict) -> Optional[bool]:
     return bool(report["resolved"]) if report is not None else None
 
 
-def _read_branch(branch_dir: Path, task: str, run: str, shard: str, resolved: bool) -> Trajectory:
+def _build_trajectory(
+    k: int, ratio: float, log: list[dict], traj: dict, task: str, run: str, shard: str, resolved: bool,
+) -> Trajectory:
     """The branch's own model calls, aligned one-to-one with `model_log.jsonl`: the log's first
     entry holds the prompt the branch turn saw, so every message past it was produced after k.
     An assistant message is an executed turn (its observation follows, except for submit); a
     user message carrying a `FormatError` is a retry and not a turn."""
-    k, ratio = _branch_point_and_ratio(branch_dir)
-    log = [json.loads(line) for line in (branch_dir / "model_log.jsonl").read_text().splitlines() if line.strip()]
-    # The ratio comes from the folder and the log, never from the traj.json's
-    # model.compression_ratio: that is saved after the agent reset the ratio to 0.0.
-    if log[0]["compression_ratio"] != ratio:
-        raise ValueError(
-            f"{branch_dir}: the folder says ratio {ratio} but model_log.jsonl's first turn ran at "
-            f"{log[0]['compression_ratio']}"
-        )
-    traj = json.loads((branch_dir / "agent.traj.json").read_text())
     messages = traj["messages"][len(log[0]["messages"]):]
     turns, retries, calls = [], 0, iter(log)
     for i, message in enumerate(messages):
@@ -150,16 +145,29 @@ def _task_dirs(results_root: Path, model: str, press: str, mode: str):
         yield task_path.parent.parent.name, task_path.parent.name, task_path.name, task_dir
 
 
-def load_trajectories(results_root: Path, model: str, press: str, mode: str) -> list[Trajectory]:
-    """The graded rollouts of this slice, one Trajectory each; ungraded ones are left out."""
+def load_trajectories(results_root: Path, model: str, press: str, mode: str) -> tuple[list[Trajectory], dict]:
+    """The graded rollouts of this slice, one Trajectory each (ungraded ones are left out), and
+    the merged settings they all ran under. Every task and every branch that has run is put
+    through the settings check first, graded or not; a mismatch raises `SettingsMismatch`."""
+    check = SettingsCheck(results_root, press)
     trajectories = []
     for run, shard, task, task_dir in _task_dirs(results_root, model, press, mode):
+        task_settings = check.add_task(task_dir, run)
         regraded = _regraded_verdicts(task_dir)
         for branch_dir in sorted((task_dir / "branches").glob("turn*_ratio*")):
+            log_path, traj_path = branch_dir / "model_log.jsonl", branch_dir / "agent.traj.json"
+            if not (log_path.exists() and traj_path.exists()):
+                continue  # never ran to the end: ungraded, and nothing to check
+            k, ratio = _branch_point_and_ratio(branch_dir)
+            log = [json.loads(line) for line in log_path.read_text().splitlines() if line.strip()]
+            traj = json.loads(traj_path.read_text())
+            # The ratio comes from the folder and the log, never from the traj.json's
+            # model.compression_ratio: that is saved after the agent reset the ratio to 0.0.
+            task_settings.check_branch(branch_dir, k, ratio, log, traj["info"]["config"])
             resolved = _graded_verdict(branch_dir, regraded)
             if resolved is not None:
-                trajectories.append(_read_branch(branch_dir, task, run, shard, resolved))
-    return trajectories
+                trajectories.append(_build_trajectory(k, ratio, log, traj, task, run, shard, resolved))
+    return trajectories, check.settings()
 
 
 TRAJECTORY_COLUMNS = [
@@ -221,8 +229,10 @@ def analyse(results_root: Path, model: str, press: str, mode: str) -> Path:
     """Writes the trajectory analysis of one (model, press, mode) slice; returns its folder."""
     results_root = Path(results_root)
     out_dir = results_root / "trajectory_analysis" / model / press / mode
+    trajectories, settings = load_trajectories(results_root, model, press, mode)  # raises on a settings mismatch
     out_dir.mkdir(parents=True, exist_ok=True)
-    table = trajectory_table(load_trajectories(results_root, model, press, mode))
+    (out_dir / "settings.json").write_text(json.dumps(settings, indent=2, default=str))
+    table = trajectory_table(trajectories)
     table.to_csv(out_dir / "trajectories.csv", index=False)
     configs = configs_in_slice(results_root, model, press, mode)
     tasks_table(table, configs).to_csv(out_dir / "tasks.csv", index=False)
