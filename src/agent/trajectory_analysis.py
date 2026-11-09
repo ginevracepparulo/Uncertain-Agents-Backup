@@ -15,6 +15,10 @@ the turns from the Branch point on (numbered from 0 at k), the format-error retr
 apart, the exit status, the total tokens and the verdict. Only graded rollouts are kept. Runs and tasks
 are pooled only when their settings match (`trajectory_settings`); the merged settings and each
 run's `git_commit` go to `settings.json`.
+
+Each turn then gets an Action label from a labeller (`action_labeller`), an Exit action is
+appended to each trajectory that did not submit, and the label-dependent outputs (`actions.csv`,
+Figs 7, 17 and 18) go to one subfolder per labeller.
 Outputs go to `{results_root}/trajectory_analysis/{model}/{press}/{mode}/`.
 
     python src/agent/trajectory_analysis.py --results_root results --model qwen3_32b \\
@@ -27,13 +31,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 import typer
 
 SRC_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC_DIR))
 
-from output.trajectory_plots import plot_turns_and_tokens, plot_turns_histogram  # noqa: E402
+from output.trajectory_plots import (  # noqa: E402
+    plot_action_kde, plot_actions_per_turn, plot_turns_and_tokens, plot_turns_histogram,
+)
+from agent.action_labeller import LABELLERS, Labeller, RuleBasedLabeller  # noqa: E402
 from agent.trajectory_settings import SettingsCheck  # noqa: E402
 from run_dir import config_label  # noqa: E402
 
@@ -47,6 +55,13 @@ class Turn:
     observation: str
     prompt_length: int
     completion_length: int
+
+
+# The Exit action of each mini-swe-agent exit status other than `Submitted`; any other status is
+# an `exit_error`. `TimeExceeded` subclasses `LimitsExceeded` in mini: a limit, like the step limit.
+EXIT_ACTIONS = {"LimitsExceeded": "exit_limit", "TimeExceeded": "exit_limit", "RepeatedFormatError": "exit_format"}
+EXIT_ERROR = "exit_error"
+EXIT_ACTION_LABELS = frozenset(EXIT_ACTIONS.values()) | {EXIT_ERROR}
 
 
 @dataclass
@@ -68,6 +83,13 @@ class Trajectory:
     @property
     def config(self) -> str:
         return config_label(self.ratio)
+
+    @property
+    def exit_action(self) -> Optional[str]:
+        """How the episode ended when the agent did not submit; None when it submitted."""
+        if self.exit_status == "Submitted":
+            return None
+        return EXIT_ACTIONS.get(self.exit_status, EXIT_ERROR)
 
     @property
     def total_tokens(self) -> int:
@@ -172,7 +194,7 @@ def load_trajectories(results_root: Path, model: str, press: str, mode: str) -> 
 
 TRAJECTORY_COLUMNS = [
     "task", "run", "shard", "k", "ratio", "config", "n_turns", "n_format_retries", "total_tokens", "exit_status",
-    "outcome",
+    "exit_action", "outcome",
 ]
 
 
@@ -181,13 +203,8 @@ def trajectory_table(trajectories: list[Trajectory]) -> pd.DataFrame:
     return pd.DataFrame([{
         "task": t.task, "run": t.run, "shard": t.shard, "k": t.k, "ratio": t.ratio, "config": t.config,
         "n_turns": len(t.turns), "n_format_retries": t.n_format_retries, "total_tokens": t.total_tokens,
-        "exit_status": t.exit_status, "outcome": t.outcome,
+        "exit_status": t.exit_status, "exit_action": t.exit_action, "outcome": t.outcome,
     } for t in trajectories], columns=TRAJECTORY_COLUMNS)
-
-
-# mini-swe-agent's exit statuses that are not an `exit_error`: a submission, the step (or time:
-# `TimeExceeded` subclasses `LimitsExceeded`) limit, and repeated format errors.
-NON_ERROR_EXITS = frozenset({"Submitted", "LimitsExceeded", "TimeExceeded", "RepeatedFormatError"})
 
 
 def configs_in_slice(results_root: Path, model: str, press: str, mode: str) -> list[str]:
@@ -211,7 +228,7 @@ def tasks_table(table: pd.DataFrame, configs: list[str]) -> pd.DataFrame:
     counts = table.pivot_table(index=keys, columns="config", values="k", aggfunc="size", fill_value=0)
     counts.columns = [f"rollouts_{c}" for c in counts.columns]
     per_task = table.assign(
-        exit_error=~table["exit_status"].isin(NON_ERROR_EXITS), any_resolved=table["outcome"] == "resolved",
+        exit_error=table["exit_action"] == EXIT_ERROR, any_resolved=table["outcome"] == "resolved",
     ).groupby(keys).agg(exit_error=("exit_error", "sum"), any_resolved=("any_resolved", "any"))
     return counts.join(per_task).reset_index().reindex(columns=columns, fill_value=0)
 
@@ -225,8 +242,115 @@ def turns_histogram(table: pd.DataFrame) -> pd.DataFrame:
 FIG15_COLUMNS = ["task", "run", "shard", "k", "outcome", "n_turns", "total_tokens"]
 
 
-def analyse(results_root: Path, model: str, press: str, mode: str) -> Path:
-    """Writes the trajectory analysis of one (model, press, mode) slice; returns its folder."""
+ACTION_COLUMNS = ["task", "run", "shard", "k", "config", "outcome", "turn", "command", "label", "action"]
+
+
+def action_table(trajectories: list[Trajectory], labeller: Labeller) -> pd.DataFrame:
+    """`actions.csv`: one row per action of every trajectory -- each turn from k, numbered from 0,
+    then the Exit action (at turn n_turns) when the agent did not submit. `label` is the
+    labeller's; `action` is what the figures use (see `group_rare_actions`)."""
+    rows = []
+    for t in trajectories:
+        identity = {"task": t.task, "run": t.run, "shard": t.shard, "k": t.k, "config": t.config, "outcome": t.outcome}
+        for i, turn in enumerate(t.turns):
+            rows.append({**identity, "turn": i, "command": turn.command, "label": labeller.label(turn.command)})
+        if t.exit_action is not None:
+            rows.append({**identity, "turn": len(t.turns), "command": "", "label": t.exit_action})
+    return pd.DataFrame(rows, columns=ACTION_COLUMNS[:-1])
+
+
+OTHER = "other"
+
+
+def group_rare_actions(actions: pd.DataFrame, top_n: int) -> pd.DataFrame:
+    """`actions` with an `action` column: the label when it is one of the `top_n` most common over
+    all Configs pooled (so every Config's figures use the same labels) or an Exit action, which is
+    always kept so the way episodes end stays visible; `other` for the rest."""
+    counts = actions.loc[~actions["label"].isin(EXIT_ACTION_LABELS), "label"].value_counts()
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))  # ties broken by name
+    kept = {label for label, _ in ranked[:top_n]} | EXIT_ACTION_LABELS
+    return actions.assign(action=actions["label"].where(actions["label"].isin(kept), OTHER))
+
+
+TRAJECTORY_KEY = ["task", "run", "shard", "k", "config"]
+
+
+def actions_per_turn(actions: pd.DataFrame) -> pd.DataFrame:
+    """Fig 7's numbers for one Config: how many trajectories took each action at each turn."""
+    return actions.groupby(["outcome", "turn", "action"]).size().rename("count").reset_index()
+
+
+def actions_per_turn_normalised(actions: pd.DataFrame) -> pd.DataFrame:
+    """Fig 18's numbers: Fig 7's counts divided by `n_running`, the trajectories of that outcome
+    still running at the turn -- those with more than `turn` actions (turns are numbered from 0;
+    the Exit action counts), so the drop-out of short trajectories does not thin the late turns."""
+    lengths = actions.groupby(TRAJECTORY_KEY + ["outcome"])["turn"].max().add(1).rename("length").reset_index()
+    counts = actions_per_turn(actions)
+    counts["n_running"] = [
+        int(((lengths["outcome"] == outcome) & (lengths["length"] > turn)).sum())
+        for outcome, turn in zip(counts["outcome"], counts["turn"])
+    ]
+    return counts.assign(fraction=counts["count"] / counts["n_running"])
+
+
+KDE_MIN_BANDWIDTH = 0.5  # turns are whole numbers: never narrower than half a turn
+KDE_POINTS = 200
+
+
+def _gaussian_kde(positions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(grid, density) of a Gaussian KDE with Scott's bandwidth, floored at half a turn so that
+    one occurrence, or several at the same turn, still give a curve. Turns start at 0, so the
+    kernels are reflected at 0 and the grid runs from 0 to 4 bandwidths past the last
+    occurrence: the density integrates to ~1 on it, with no mass at negative turns."""
+    scott = positions.std(ddof=1) * len(positions) ** (-1 / 5) if len(positions) > 1 else 0.0
+    bandwidth = max(KDE_MIN_BANDWIDTH, scott)
+    grid = np.linspace(0.0, positions.max() + 4 * bandwidth, KDE_POINTS)
+
+    def kernels(x):
+        z = (x[:, None] - positions[None, :]) / bandwidth
+        return np.exp(-0.5 * z ** 2).sum(axis=1)
+
+    density = (kernels(grid) + kernels(-grid)) / (len(positions) * bandwidth * np.sqrt(2 * np.pi))
+    return grid, density
+
+
+def action_kde(actions: pd.DataFrame) -> pd.DataFrame:
+    """Fig 17's numbers for one Config: per (outcome, action), the KDE of the turns it occurs
+    at, and its n (occurrences)."""
+    rows = []
+    for (outcome, action), group in actions.groupby(["outcome", "action"]):
+        grid, density = _gaussian_kde(group["turn"].to_numpy(dtype=float))
+        rows.append(pd.DataFrame({"outcome": outcome, "action": action, "turn": grid, "density": density, "n": len(group)}))
+    columns = ["outcome", "action", "turn", "density", "n"]
+    return pd.concat(rows, ignore_index=True)[columns] if rows else pd.DataFrame(columns=columns)
+
+
+def _write_action_figures(actions: pd.DataFrame, configs: list[str], table: pd.DataFrame, out_dir: Path) -> None:
+    """Figs 7, 17 and 18, one plot per Config, each with its CSV."""
+    order = list(actions["action"].value_counts().index)
+    for config in configs:
+        in_config = actions[actions["config"] == config]
+        n_trajectories = table[table["config"] == config]["outcome"].value_counts().to_dict()
+        fig7 = actions_per_turn(in_config)
+        fig7.to_csv(out_dir / f"fig07_actions_per_turn_{config}.csv", index=False)
+        plot_actions_per_turn(fig7, "count", order, n_trajectories, f"Fig 7: actions per turn, {config}", "trajectories",
+                              out_dir / f"fig07_actions_per_turn_{config}.png")
+        fig17 = action_kde(in_config)
+        fig17.to_csv(out_dir / f"fig17_action_kde_{config}.csv", index=False)
+        max_turn = int(in_config["turn"].max()) if len(in_config) else 0
+        plot_action_kde(fig17, order, n_trajectories, max_turn, f"Fig 17: where each action occurs, {config}",
+                        out_dir / f"fig17_action_kde_{config}.png")
+        fig18 = actions_per_turn_normalised(in_config)
+        fig18.to_csv(out_dir / f"fig18_actions_per_turn_normalised_{config}.csv", index=False)
+        plot_actions_per_turn(fig18, "fraction", order, n_trajectories, f"Fig 18: actions per turn / trajectories running, {config}",
+                              "fraction of running trajectories", out_dir / f"fig18_actions_per_turn_normalised_{config}.png")
+
+
+def analyse(
+    results_root: Path, model: str, press: str, mode: str, labellers: Optional[list[Labeller]] = None, top_n: int = 15,
+) -> Path:
+    """Writes the trajectory analysis of one (model, press, mode) slice; returns its folder.
+    Label-dependent outputs go to one subfolder per labeller (default: the rule-based one)."""
     results_root = Path(results_root)
     out_dir = results_root / "trajectory_analysis" / model / press / mode
     trajectories, settings = load_trajectories(results_root, model, press, mode)  # raises on a settings mismatch
@@ -245,6 +369,13 @@ def analyse(results_root: Path, model: str, press: str, mode: str) -> Path:
         per_trajectory = table.loc[table["config"] == config, FIG15_COLUMNS]
         per_trajectory.to_csv(out_dir / f"fig15_turns_tokens_{config}.csv", index=False)
         plot_turns_and_tokens(per_trajectory, config, out_dir / f"fig15_turns_tokens_{config}.png")
+
+    for labeller in labellers if labellers is not None else [RuleBasedLabeller()]:
+        labeller_dir = out_dir / labeller.name
+        labeller_dir.mkdir(exist_ok=True)
+        actions = group_rare_actions(action_table(trajectories, labeller), top_n)
+        actions.to_csv(labeller_dir / "actions.csv", index=False)
+        _write_action_figures(actions, configs, table, labeller_dir)
     return out_dir
 
 
@@ -257,8 +388,13 @@ def main(
     model: str = typer.Option(..., "--model"),
     press: str = typer.Option(..., "--press"),
     mode: str = typer.Option(..., "--mode", help="{regime}_{eviction}, e.g. sampled_prefill"),
+    labeller: list[str] = typer.Option(["rule_based"], "--labeller", help=f"Action labeller(s): {sorted(LABELLERS)}"),
+    top_n: int = typer.Option(15, "--top_n", "--top-n", help="Labels outside the N most common become `other`"),
 ) -> None:
-    out_dir = analyse(results_root, model, press, mode)
+    unknown = set(labeller) - set(LABELLERS)
+    if unknown:
+        raise typer.BadParameter(f"unknown labeller(s) {sorted(unknown)}; known: {sorted(LABELLERS)}")
+    out_dir = analyse(results_root, model, press, mode, [LABELLERS[name]() for name in labeller], top_n)
     print(f"-> {out_dir}")
 
 

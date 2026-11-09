@@ -307,3 +307,101 @@ def test_an_unfinished_branch_has_its_model_log_checked(tmp_path):
     (task_dir / "branches" / "turn000_ratio0.25" / "agent.traj.json").unlink()
     with pytest.raises(SettingsMismatch, match=r"'press_name'.*snapkv.*streaming_llm"):
         analyse_slice(tmp_path)
+
+
+class FirstWordLabeller:
+    """A trivial labeller, so these tests don't depend on the rule-based rules."""
+    name = "first_word"
+    edit_labels = frozenset({"edit"})
+
+    def label(self, command):
+        return command.split()[0]
+
+
+def analyse_labelled(root, **kwargs):
+    return analyse(root, model="test_model", press="snapkv", mode="sampled_prefill", labellers=[FirstWordLabeller()], **kwargs)
+
+
+def action_sequences(out_dir):
+    actions = pd.read_csv(out_dir / "first_word" / "actions.csv")
+    return {k: list(group.sort_values("turn")["action"]) for k, group in actions.groupby("k")}
+
+
+def test_trajectories_that_did_not_submit_end_with_their_exit_action(tmp_path):
+    calls = [turn("ls"), turn("grep x")]
+    make_task(tmp_path, [
+        branch(0, 0.0, calls=[turn("ls"), submit()]),
+        branch(1, 0.0, calls=calls, exit_status="LimitsExceeded"),
+        branch(2, 0.0, calls=calls, exit_status="TimeExceeded"),
+        branch(3, 0.0, calls=calls + [retry(), retry(), retry()], exit_status="RepeatedFormatError"),
+        branch(4, 0.0, calls=calls, exit_status="RuntimeError"),
+    ])
+    assert action_sequences(analyse_labelled(tmp_path)) == {
+        0: ["ls", "echo"],
+        1: ["ls", "grep", "exit_limit"],
+        2: ["ls", "grep", "exit_limit"],
+        3: ["ls", "grep", "exit_format"],
+        4: ["ls", "grep", "exit_error"],
+    }
+
+
+def test_labels_outside_the_most_common_are_grouped_as_other_over_all_configs(tmp_path):
+    make_task(tmp_path, [
+        branch(0, 0.0, calls=[turn("ls"), turn("ls"), turn("cat a"), submit()]),
+        branch(1, 0.25, calls=[turn("ls"), turn("cat b"), turn("find ."), turn("cat c")], exit_status="LimitsExceeded"),
+    ])
+    # pooled: ls 3, cat 3, echo 1, find 1 -> top 2 are ls and cat; exit actions are always kept
+    assert action_sequences(analyse_labelled(tmp_path, top_n=2)) == {
+        0: ["ls", "ls", "cat", "other"],
+        1: ["ls", "cat", "other", "cat", "exit_limit"],
+    }
+    actions = pd.read_csv(tmp_path / "trajectory_analysis/test_model/snapkv/sampled_prefill/first_word/actions.csv")
+    assert set(actions.loc[actions["action"] == "other", "label"]) == {"echo", "find"}
+
+
+def test_fig7_counts_actions_per_turn_and_fig18_divides_by_trajectories_still_running(tmp_path):
+    make_task(tmp_path, [
+        branch(0, 0.0, calls=[turn("ls"), turn("cat a"), turn("cat b"), submit()]),  # 4 actions
+        branch(1, 0.0, calls=[turn("ls"), submit()]),  # 2 actions
+        branch(2, 0.0, calls=[turn("cat a"), turn("cat a")], exit_status="LimitsExceeded"),  # 3 actions
+        branch(3, 0.0, calls=[turn("ls"), submit()], resolved=True),
+        branch(0, 0.95, calls=[turn("find ."), submit()]),
+    ])
+    labeller_dir = analyse_labelled(tmp_path) / "first_word"
+    fig7 = pd.read_csv(labeller_dir / "fig07_actions_per_turn_full.csv")
+    non_resolved = fig7[fig7["outcome"] == "non-resolved"]
+    assert sorted(non_resolved[["turn", "action", "count"]].itertuples(index=False, name=None)) == [
+        (0, "cat", 1), (0, "ls", 2),
+        (1, "cat", 2), (1, "echo", 1),
+        (2, "cat", 1), (2, "exit_limit", 1),
+        (3, "echo", 1),
+    ]
+    fig18 = pd.read_csv(labeller_dir / "fig18_actions_per_turn_normalised_full.csv")
+    fig18 = fig18[fig18["outcome"] == "non-resolved"].set_index(["turn", "action"])
+    # 3 non-resolved full trajectories with 4, 2 and 3 actions: 3 running at turns 0 and 1, 2 at turn 2, 1 at turn 3
+    assert fig18.loc[(0, "ls"), "n_running"] == 3 and fig18.loc[(0, "ls"), "fraction"] == pytest.approx(2 / 3)
+    assert fig18.loc[(2, "cat"), "n_running"] == 2 and fig18.loc[(2, "cat"), "fraction"] == pytest.approx(1 / 2)
+    assert fig18.loc[(3, "echo"), "n_running"] == 1 and fig18.loc[(3, "echo"), "fraction"] == 1.0
+    for fig in ("fig07_actions_per_turn", "fig18_actions_per_turn_normalised"):
+        for config in ("full", "compressed@0.95"):
+            assert (labeller_dir / f"{fig}_{config}.png").exists()
+    assert set(pd.read_csv(labeller_dir / "fig07_actions_per_turn_compressed@0.95.csv")["outcome"]) == {"non-resolved"}
+
+
+def test_fig17_gives_a_density_over_turns_for_each_action(tmp_path):
+    make_task(tmp_path, [
+        branch(0, 0.0, calls=[turn("ls"), turn("cat a"), turn("cat b"), submit()]),
+        branch(1, 0.0, calls=[turn("ls"), turn("cat a"), submit()]),
+        branch(2, 0.0, calls=[turn("grep x"), submit()], resolved=True),  # one occurrence: still drawn
+    ])
+    labeller_dir = analyse_labelled(tmp_path) / "first_word"
+    kde = pd.read_csv(labeller_dir / "fig17_action_kde_full.csv")
+    n = kde.groupby(["outcome", "action"])["n"].first().to_dict()
+    assert n == {("non-resolved", "cat"): 3, ("non-resolved", "echo"): 2, ("non-resolved", "ls"): 2,
+                 ("resolved", "echo"): 1, ("resolved", "grep"): 1}
+    for _, curve in kde.groupby(["outcome", "action"]):
+        step = curve["turn"].diff().dropna().iloc[0]
+        assert curve["density"].sum() * step == pytest.approx(1.0, abs=0.05)  # a density over the turn axis
+    ls = kde[(kde["outcome"] == "non-resolved") & (kde["action"] == "ls")]
+    assert ls.loc[ls["density"].idxmax(), "turn"] == pytest.approx(0.0, abs=0.3)  # ls happens at turn 0
+    assert (labeller_dir / "fig17_action_kde_full.png").exists()
