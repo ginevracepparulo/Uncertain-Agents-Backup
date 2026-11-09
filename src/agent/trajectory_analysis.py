@@ -156,16 +156,16 @@ def load_trajectories(results_root: Path, model: str, press: str, mode: str) -> 
         regraded = _regraded_verdicts(task_dir)
         for branch_dir in sorted((task_dir / "branches").glob("turn*_ratio*")):
             log_path, traj_path = branch_dir / "model_log.jsonl", branch_dir / "agent.traj.json"
-            if not (log_path.exists() and traj_path.exists()):
-                continue  # never ran to the end: ungraded, and nothing to check
+            if not log_path.exists():
+                continue  # never started: ungraded, and nothing to check
             k, ratio = _branch_point_and_ratio(branch_dir)
             log = [json.loads(line) for line in log_path.read_text().splitlines() if line.strip()]
-            traj = json.loads(traj_path.read_text())
+            traj = json.loads(traj_path.read_text()) if traj_path.exists() else None
             # The ratio comes from the folder and the log, never from the traj.json's
             # model.compression_ratio: that is saved after the agent reset the ratio to 0.0.
-            task_settings.check_branch(branch_dir, k, ratio, log, traj["info"]["config"])
+            task_settings.check_branch(branch_dir, ratio, log, traj)
             resolved = _graded_verdict(branch_dir, regraded)
-            if resolved is not None:
+            if resolved is not None and traj is not None:
                 trajectories.append(_build_trajectory(k, ratio, log, traj, task, run, shard, resolved))
     return trajectories, check.settings()
 

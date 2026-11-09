@@ -277,3 +277,33 @@ def test_settings_json_holds_the_merged_settings_without_entropy_only_args(tmp_p
     for entropy_only in ("n_mc_samples", "mc_batch_size", "mc_auto_batch", "convergence_grid", "entropy_max_new_tokens",
                          "compute_sequence_KL", "category_model", "ece_metric", "n_ece_bins", "fig_format"):
         assert f"args.{entropy_only}" not in keys
+
+
+def test_the_step_limit_rule_counts_model_calls_before_the_branch_not_turns(tmp_path):
+    # k = 5 usable turns, but 7 model calls before the branch: the recording had 30 - 7 = 23 left
+    make_task(tmp_path, [branch(5, 0.0, prefix_retries=2)])
+    analyse_slice(tmp_path)
+    make_task(tmp_path, [branch(5, 0.0, prefix_retries=2, step_limit=25)], task="repo__repo-2")
+    with pytest.raises(SettingsMismatch, match=r"step_limit 25.*gives 23"):
+        analyse_slice(tmp_path)
+
+
+def test_config_spec_values_are_compared_as_the_yaml_the_run_read(tmp_path):
+    spec = ["swebench_backticks.yaml", "model.press_name=snapkv", "model.decoding_compression_interval=null",
+            "model.n_sink=4.0"]
+    make_task(tmp_path, [branch(0, 0.25)], config_spec=spec)  # None and 4 in the model config and log
+    analyse_slice(tmp_path)
+
+
+def test_an_empty_model_log_is_an_error(tmp_path):
+    task_dir = make_task(tmp_path, [branch(0, 0.25)])
+    (task_dir / "branches" / "turn000_ratio0.25" / "model_log.jsonl").write_text("")
+    with pytest.raises(SettingsMismatch, match="model_log.jsonl is empty"):
+        analyse_slice(tmp_path)
+
+
+def test_an_unfinished_branch_has_its_model_log_checked(tmp_path):
+    task_dir = make_task(tmp_path, [branch(0, 0.25, log_fields={"press_name": "streaming_llm"}, resolved=None)])
+    (task_dir / "branches" / "turn000_ratio0.25" / "agent.traj.json").unlink()
+    with pytest.raises(SettingsMismatch, match=r"'press_name'.*snapkv.*streaming_llm"):
+        analyse_slice(tmp_path)

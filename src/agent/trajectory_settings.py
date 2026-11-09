@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+import yaml
+
 # Leaf names of fields that differ per task or per job by design.
 TASK_AND_JOB_FIELDS = frozenset({
     "trajectory_path", "instance_id", "output_dir", "output_path", "test_command", "command", "timestamp_utc",
@@ -69,7 +71,7 @@ def _flatten(config: dict, prefix: str = "") -> dict:
     return flat
 
 
-def _checked(flat: dict) -> dict:
+def _without_excluded(flat: dict) -> dict:
     return {key: value for key, value in flat.items() if not _is_excluded(key)}
 
 
@@ -128,8 +130,8 @@ class SettingsCheck:
         self.results_root = results_root
         self.press = press
         self.recorded = _Group("recorded-episode")
-        self.rollout_args = _Group("rollout")
-        self.branch_configs = _Group("rollout")
+        self.rollout_args = _Group("rollout run-config")
+        self.branch_configs = _Group("rollout branch-config")
         self.git_commits: dict[str, set] = {}
 
     def add_task(self, task_dir: Path, run: str) -> "TaskSettings":
@@ -139,9 +141,8 @@ class SettingsCheck:
         self.rollout_args.add(_rollout_args_settings(args), str(config_path))
         traj_path = recorded_traj_path(args["trajectory_path"], self.results_root)
         recorded_config = json.loads(traj_path.read_text())["info"]["config"]
-        self.recorded.add(_checked(_flatten(recorded_config)), str(traj_path))
-        if config.get("git_commit") is not None:
-            self.git_commits.setdefault(run, set()).add(config["git_commit"])
+        self.recorded.add(_without_excluded(_flatten(recorded_config)), str(traj_path))
+        self.git_commits.setdefault(run, set()).add(config.get("git_commit") or "<missing>")
         return TaskSettings(self, config_path, args, recorded_config)
 
     def settings(self) -> dict:
@@ -152,6 +153,25 @@ class SettingsCheck:
         }
 
 
+def model_calls_before_branch(prefix: list[dict]) -> int:
+    """The model calls the recording made before the branch, read off the prefix the branch
+    started from: one per assistant message and one per format-error reply. This is what mini's
+    step limit counts, and it can exceed k, which counts usable turns only."""
+    return sum(
+        m["role"] == "assistant" or m.get("extra", {}).get("interrupt_type") == "FormatError" for m in prefix
+    )
+
+
+def _setting_value(value):
+    """A value as the run used it: `config_spec` overrides are YAML strings (`null`, `4`)."""
+    if isinstance(value, str):
+        try:
+            return yaml.safe_load(value)
+        except yaml.YAMLError:
+            return value
+    return value
+
+
 @dataclass
 class TaskSettings:
     """One task's run config, against which each of its branches is checked."""
@@ -160,19 +180,32 @@ class TaskSettings:
     args: dict
     recorded_config: dict
 
-    def expected_step_limit(self, k: int) -> int:
-        """The step-limit rule: a fixed `--step_limit`, else what the recording had left at k."""
+    def expected_step_limit(self, calls_before: int) -> int:
+        """The step-limit rule: a fixed `--step_limit`, else what the recording had left after
+        `calls_before` model calls."""
         if self.args.get("step_limit") is not None:
             return int(self.args["step_limit"])
-        return int(self.recorded_config["agent"]["step_limit"]) - k
+        return int(self.recorded_config["agent"]["step_limit"]) - calls_before
 
-    def check_branch(self, branch_dir: Path, k: int, ratio: float, log: list[dict], branch_config: dict) -> None:
-        """Raises `SettingsMismatch` unless the branch ran as its run config says it should."""
-        traj_path = branch_dir / "agent.traj.json"
-        flat = _checked(_flatten(branch_config))
+    def check_branch(self, branch_dir: Path, ratio: float, log: list[dict], traj: Optional[dict]) -> None:
+        """Raises `SettingsMismatch` unless the branch ran as its run config says it should. A
+        branch without `agent.traj.json` (it never finished) has only its model log checked."""
+        if not log:
+            raise SettingsMismatch(f"{branch_dir / 'model_log.jsonl'} is empty: no record of what the branch ran under")
+        self._check_ratios(branch_dir, ratio, log)
+        branch_config = traj["info"]["config"] if traj is not None else None
+        self._check_compression(branch_dir, log, branch_config)
+        if traj is None:
+            return
+        flat = _without_excluded(_flatten(branch_config))
         flat.pop("agent.step_limit", None)
-        self.check.branch_configs.add(flat, str(traj_path))
+        self.check.branch_configs.add(flat, str(branch_dir / "agent.traj.json"))
+        prefix = traj["messages"][:len(log[0]["messages"])]
+        self._check_step_limit(branch_dir, model_calls_before_branch(prefix), branch_config)
 
+    def _check_ratios(self, branch_dir: Path, ratio: float, log: list[dict]) -> None:
+        """The ratio is in the run's ratio list, and the model log shows it on the first turn and
+        0.0 on every later one: only the branch turn was compressed."""
         ratios = [float(r) for r in json.loads(self.args["compression_ratios"])]
         if ratio not in ratios:
             raise SettingsMismatch(f"{branch_dir}: ratio {ratio} is not in compression_ratios {ratios} of {self.config_path}")
@@ -184,29 +217,31 @@ class TaskSettings:
                     f"(the branch ratio on the first turn, 0.0 after)"
                 )
 
-        claimed = {"press_name": (self.check.press, "the analysed press")}
+    def _check_compression(self, branch_dir: Path, log: list[dict], branch_config: Optional[dict]) -> None:
+        """Each compression setting has one value wherever it is recorded: the analysed press,
+        the `config_spec` overrides, the branch's resolved model config and every log line."""
         overrides = config_spec_overrides(self.args.get("config_spec") or [])
-        model = branch_config.get("model", {})
+        model = (branch_config or {}).get("model", {})
         for name in COMPRESSION_FIELDS:
-            sources = [(f"model.{name}" in overrides, overrides.get(f"model.{name}"), f"config_spec of {self.config_path}"),
-                       (name in model, model.get(name), f"model config of {traj_path}")]
-            sources += [(name in line, line.get(name), f"turn {i} of {branch_dir / 'model_log.jsonl'}") for i, line in enumerate(log)]
-            for present, value, source in sources:
-                if not present:
-                    continue
-                if name not in claimed:
-                    claimed[name] = (value, source)
-                elif str(claimed[name][0]) != str(value) and not (claimed[name][0] is None and value in ("null", "None")):
+            recorded_at = [(self.check.press, "the analysed press")] if name == "press_name" else []
+            if f"model.{name}" in overrides:
+                recorded_at.append((overrides[f"model.{name}"], f"config_spec of {self.config_path}"))
+            if name in model:
+                recorded_at.append((model[name], f"model config of {branch_dir / 'agent.traj.json'}"))
+            recorded_at += [(line[name], f"turn {i} of {branch_dir / 'model_log.jsonl'}") for i, line in enumerate(log) if name in line]
+            for value, source in recorded_at[1:]:
+                first, first_source = recorded_at[0]
+                if _setting_value(value) != _setting_value(first):
                     raise SettingsMismatch(
-                        f"compression setting {name!r} differs: {claimed[name][0]!r} (from {claimed[name][1]}) "
-                        f"vs {value!r} (from {source})"
+                        f"compression setting {name!r} differs: {first!r} (from {first_source}) vs {value!r} (from {source})"
                     )
 
+    def _check_step_limit(self, branch_dir: Path, calls_before: int, branch_config: dict) -> None:
         actual = branch_config.get("agent", {}).get("step_limit")
-        expected = self.expected_step_limit(k)
+        expected = self.expected_step_limit(calls_before)
         if actual != expected:
             raise SettingsMismatch(
-                f"{traj_path}: step_limit {actual} breaks the step-limit rule, which gives {expected} at k={k} "
-                f"(step_limit={self.args.get('step_limit')} in {self.config_path}, recorded step_limit "
-                f"{self.recorded_config['agent'].get('step_limit')})"
+                f"{branch_dir / 'agent.traj.json'}: step_limit {actual} breaks the step-limit rule, which gives {expected} "
+                f"after {calls_before} model calls (step_limit={self.args.get('step_limit')} in {self.config_path}, "
+                f"recorded step_limit {self.recorded_config['agent'].get('step_limit')})"
             )

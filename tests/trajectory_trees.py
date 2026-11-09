@@ -60,18 +60,22 @@ class Branch:
     log_fields: dict = field(default_factory=dict)  # overrides on every model-log line, e.g. {"n_sink": 8}
     config: dict = field(default_factory=dict)  # overrides merged into the branch traj.json's info.config
     step_limit: Optional[int] = None  # the branch's agent.step_limit; default: the step-limit rule
+    prefix_retries: int = 0  # format-error retries in the recorded prefix: model calls that are not turns
 
 
 def branch(k: int, ratio: float, calls: Optional[list] = None, **kwargs) -> Branch:
     return Branch(k, ratio, calls if calls is not None else [submit()], **kwargs)
 
 
-def _prefix_messages(k: int) -> list[dict]:
-    """What the agent saw at turn k: system, task, and k replayed turns of the recording."""
+def _prefix_messages(k: int, retries: int = 0) -> list[dict]:
+    """What the agent saw at turn k: system, task, `retries` format-error replies and k replayed
+    turns of the recording -- k + `retries` model calls."""
     messages = [
         {"role": "system", "content": "You are a helpful assistant."},
         {"role": "user", "content": "<pr_description>fix the bug</pr_description>"},
     ]
+    for _ in range(retries):
+        messages.append({"role": "user", "content": "Format error:", "extra": {"interrupt_type": "FormatError"}})
     for i in range(k):
         messages.append({"role": "assistant", "content": f"recorded {i}",
                          "extra": {"actions": [{"command": f"recorded_command_{i}"}]}})
@@ -123,7 +127,7 @@ def branch_config(task: str, branch_dir: Path, step_limit: int) -> dict:
 def _write_branch(task_dir: Path, b: Branch, task: str, fixed_step_limit: Optional[int]) -> None:
     branch_dir = task_dir / "branches" / f"turn{b.k:03d}_ratio{b.ratio}"
     branch_dir.mkdir(parents=True)
-    prefix = _prefix_messages(b.k)
+    prefix = _prefix_messages(b.k, b.prefix_retries)
     messages = list(prefix)
     log = []
     for i, call in enumerate(b.calls):
@@ -148,7 +152,7 @@ def _write_branch(task_dir: Path, b: Branch, task: str, fixed_step_limit: Option
     if b.step_limit is not None:
         step_limit = b.step_limit
     else:
-        step_limit = fixed_step_limit if fixed_step_limit is not None else RECORDED_STEP_LIMIT - b.k
+        step_limit = fixed_step_limit if fixed_step_limit is not None else RECORDED_STEP_LIMIT - (b.k + b.prefix_retries)
     (branch_dir / "model_log.jsonl").write_text("".join(json.dumps(entry) + "\n" for entry in log))
     traj = {
         "info": {
