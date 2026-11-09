@@ -565,3 +565,51 @@ def test_recoveries_and_unsuccessful_recoveries_are_counted(tmp_path):
     assert fig20["p_recovered"].tolist() == pytest.approx([0.0, 1 / 2, 0.0])
     for fig in ("fig19_failed_edits", "fig20_recovery_probability"):
         assert (labeller_dir / f"{fig}.png").exists()
+
+
+def heatmap(labeller_dir, n, config, outcome="non-resolved"):
+    table = pd.read_csv(labeller_dir / f"fig{20 + n}_next_action_n{n}_{config}.csv")
+    return table[table["outcome"] == outcome]
+
+
+def test_next_action_heatmaps_share_the_pooled_top_rows_across_configs(tmp_path):
+    make_task(tmp_path, [
+        branch(0, 0.0, calls=[turn("ls"), turn("cat a"), submit()]),  # <START> ls cat echo <END>
+        branch(1, 0.0, calls=[turn("ls"), turn("ls")], exit_status="LimitsExceeded"),  # <START> ls ls exit_limit <END>
+        branch(0, 0.25, calls=[turn("cat a"), submit()]),  # <START> cat echo <END>
+    ])
+    labeller_dir = analyse_labelled(tmp_path, top_n=3) / "first_word"
+    # pooled rows for n=1: <START> 3, ls 3, then cat 2 and echo 2 tie -> cat by name
+    full, compressed = heatmap(labeller_dir, 1, "full"), heatmap(labeller_dir, 1, "compressed@0.25")
+    for table in (full, compressed):
+        assert list(table.drop_duplicates("previous")["previous"]) == ["<START>", "ls", "cat"]
+    assert set(full["next"]) == set(compressed["next"])  # the same columns in every plot
+    assert full.groupby("previous", sort=False)["row_total"].first().to_dict() == {"<START>": 2, "ls": 3, "cat": 1}
+    assert compressed.groupby("previous", sort=False)["row_total"].first().to_dict() == {"<START>": 1, "ls": 0, "cat": 1}
+    counts = full[full["count"] > 0].set_index(["previous", "next"])["count"].to_dict()
+    assert counts == {("<START>", "ls"): 2, ("ls", "cat"): 1, ("ls", "ls"): 1, ("ls", "exit_limit"): 1, ("cat", "echo"): 1}
+
+    two = heatmap(labeller_dir, 2, "full")
+    counts = two[two["count"] > 0].set_index(["previous", "next"])["count"].to_dict()
+    assert counts[("<START> -> ls", "cat")] == 1 and counts[("<START> -> ls", "ls")] == 1
+    assert "<END>" in set(full["next"])  # the end of a trajectory, after its Exit action too
+    for n in (1, 2, 3, 4):
+        for config in ("full", "compressed@0.25"):
+            assert (labeller_dir / f"fig{20 + n}_next_action_n{n}_{config}.png").exists()
+
+
+def test_end_follows_the_exit_action_in_the_heatmaps(tmp_path):
+    make_task(tmp_path, [
+        branch(0, 0.0, calls=[turn("ls"), turn("ls")], exit_status="LimitsExceeded"),
+        branch(1, 0.0, calls=[turn("cat a")], exit_status="RepeatedFormatError"),
+    ])
+    labeller_dir = analyse_labelled(tmp_path) / "first_word"
+    one = heatmap(labeller_dir, 1, "full")
+    counts = one[one["count"] > 0].set_index(["previous", "next"])["count"].to_dict()
+    assert counts[("exit_limit", "<END>")] == 1 and counts[("exit_format", "<END>")] == 1
+    assert one.set_index("previous")["row_total"].groupby(level=0).first()["exit_limit"] == 1
+    # n = 3: only the trajectory with 3 actions before <END> has a full window ending in <END>
+    three = heatmap(labeller_dir, 3, "full")
+    counts = three[three["count"] > 0].set_index(["previous", "next"])["count"].to_dict()
+    assert counts == {("<START> -> ls -> ls", "exit_limit"): 1, ("ls -> ls -> exit_limit", "<END>"): 1,
+                      ("<START> -> cat -> exit_format", "<END>"): 1}

@@ -40,8 +40,8 @@ SRC_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC_DIR))
 
 from output.trajectory_plots import (  # noqa: E402
-    plot_action_kde, plot_actions_per_turn, plot_count_histogram, plot_pattern_categories, plot_recovery_probability,
-    plot_turns_and_tokens, plot_turns_histogram,
+    plot_action_kde, plot_actions_per_turn, plot_count_histogram, plot_next_action_heatmap, plot_pattern_categories,
+    plot_recovery_probability, plot_turns_and_tokens, plot_turns_histogram,
 )
 from agent.action_labeller import LABELLERS, Labeller, RuleBasedLabeller  # noqa: E402
 from agent.action_patterns import (  # noqa: E402
@@ -51,6 +51,7 @@ from agent.failed_edits import (  # noqa: E402
     failed_edit_counts, failed_edit_turns, recovery_probability, recovery_runs, recovery_stats,
 )
 from agent.trajectory_settings import SettingsCheck  # noqa: E402
+from agent.transitions import heatmap_table, transitions  # noqa: E402
 from run_dir import config_label  # noqa: E402
 
 
@@ -393,6 +394,25 @@ def _write_failed_edit_outputs(actions: pd.DataFrame, configs: list[str], out_di
     plot_recovery_probability(fig20, configs, out_dir / "fig20_recovery_probability.png")
 
 
+HEATMAP_FIGURES = {1: 21, 2: 22, 3: 23, 4: 24}  # n previous actions -> figure number
+
+
+def _write_heatmaps(actions: pd.DataFrame, configs: list[str], top_n: int, out_dir: Path) -> None:
+    """Figs 21-24, one plot per Config and n, each with its CSV; rows shared across Configs."""
+    per_trajectory = actions.drop_duplicates(TRAJECTORY_KEY + ["outcome"])
+    trajectories_per_outcome = {
+        config: group["outcome"].value_counts().to_dict() for config, group in per_trajectory.groupby("config")
+    }
+    for n, figure in HEATMAP_FIGURES.items():
+        table = heatmap_table(transitions(actions, TRAJECTORY_KEY, n), configs, top_n)
+        for config in configs:
+            in_config = table[table["config"] == config]
+            name = f"fig{figure}_next_action_n{n}_{config}"
+            in_config.to_csv(out_dir / f"{name}.csv", index=False)
+            plot_next_action_heatmap(in_config, n, f"Fig {figure}: next action after {n} previous, {config}",
+                                     trajectories_per_outcome.get(config, {}), out_dir / f"{name}.png")
+
+
 def analyse(
     results_root: Path, model: str, press: str, mode: str, labellers: Optional[list[Labeller]] = None, top_n: int = 15,
     min_pattern_count: int = 2,
@@ -426,6 +446,7 @@ def analyse(
         _write_action_figures(actions, configs, table, labeller_dir)
         _write_pattern_outputs(actions, configs, table, labeller, min_pattern_count, labeller_dir)
         _write_failed_edit_outputs(actions, configs, labeller_dir)
+        _write_heatmaps(actions, configs, top_n, labeller_dir)
     return out_dir
 
 

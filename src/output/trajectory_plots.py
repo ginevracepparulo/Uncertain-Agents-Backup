@@ -194,3 +194,38 @@ def plot_recovery_probability(probability: pd.DataFrame, configs: list[str], pat
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
+
+
+def plot_next_action_heatmap(
+    table: pd.DataFrame, n: int, title: str, trajectories_per_outcome: dict[str, int], path: Path,
+) -> None:
+    """Figs 21-24 for one Config: rows are the shared previous-action sequences (each labelled
+    with its n), columns the next action; color is the row's share, cells show the counts.
+    Resolved on top, non-resolved below, each titled with its trajectories
+    (`trajectories_per_outcome`). An empty row stays, blank, with n = 0."""
+    rows = list(dict.fromkeys(table["previous"]))
+    columns = list(dict.fromkeys(table["next"]))
+    fig, axes = plt.subplots(len(OUTCOMES), 1, figsize=(max(6, 0.55 * len(columns) + 3), max(7, 2 * (0.32 * len(rows) + 2))),
+                             squeeze=False)
+    for ax, outcome in zip(axes[:, 0], OUTCOMES):
+        group = table[table["outcome"] == outcome]
+        share = group.pivot(index="previous", columns="next", values="share").reindex(index=rows, columns=columns)
+        count = group.pivot(index="previous", columns="next", values="count").reindex(index=rows, columns=columns)
+        row_total = group.groupby("previous")["row_total"].first().reindex(rows)
+        if rows and columns:
+            ax.imshow(share.fillna(0).to_numpy(), cmap="Blues", vmin=0, vmax=1, aspect="auto")
+        for i, row in enumerate(rows):
+            for j, column in enumerate(columns):
+                value = count.loc[row, column]
+                if value > 0:
+                    ax.text(j, i, str(int(value)), ha="center", va="center", fontsize="xx-small",
+                            color="white" if share.loc[row, column] > 0.6 else "black")
+        ax.set_yticks(range(len(rows)), [f"{row} (n={int(row_total[row])})" for row in rows], fontsize="x-small")
+        ax.set_xticks(range(len(columns)), columns, fontsize="x-small", rotation=60, ha="right")
+        ax.set_title(f"{outcome} (n={trajectories_per_outcome.get(outcome, 0)})", fontsize="medium")
+        ax.set_ylabel(f"previous {n} action{'s' if n > 1 else ''}")
+    axes[-1, 0].set_xlabel("next action")
+    fig.suptitle(title, fontsize="medium")
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
