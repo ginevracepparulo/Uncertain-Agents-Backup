@@ -405,3 +405,95 @@ def test_fig17_gives_a_density_over_turns_for_each_action(tmp_path):
     ls = kde[(kde["outcome"] == "non-resolved") & (kde["action"] == "ls")]
     assert ls.loc[ls["density"].idxmax(), "turn"] == pytest.approx(0.0, abs=0.3)  # ls happens at turn 0
     assert (labeller_dir / "fig17_action_kde_full.png").exists()
+
+
+def test_table8_counts_3_action_patterns_per_window_pooled_over_configs(tmp_path):
+    calls = [turn("ls"), turn("cat a"), turn("cat b"), turn("grep x"), turn("ls"), submit()]
+    make_task(tmp_path, [
+        branch(0, 0.0, calls=calls),
+        branch(1, 0.0, calls=calls, resolved=True),
+        branch(0, 0.25, calls=[turn("ls"), turn("cat a"), turn("cat b"), turn("find .")], exit_status="LimitsExceeded"),
+        branch(1, 0.25, calls=[turn("find ."), turn("find ."), submit()]),
+    ])
+    table = pd.read_csv(analyse_labelled(tmp_path) / "first_word" / "table08_patterns.csv")
+    rows = sorted(table[["window", "turns", "pattern", "count", "count_resolved", "count_non_resolved"]]
+                  .itertuples(index=False, name=None))
+    # window 0: ls->cat->cat x3 (full x2, compressed@0.25 x1); find->find->echo x1 is below the default minimum of 2
+    # window 1: grep->ls->echo x2; find->exit_limit has only 2 actions, so it is not a window pattern
+    assert rows == [
+        (0, "0-2", "ls -> cat -> cat", 3, 1, 2),
+        (1, "3-5", "grep -> ls -> echo", 2, 1, 1),
+    ]
+
+
+def test_the_minimum_pattern_count_is_a_setting(tmp_path):
+    make_task(tmp_path, [branch(0, 0.0, calls=[turn("find ."), turn("find ."), submit()])])
+    table = pd.read_csv(analyse_labelled(tmp_path, min_pattern_count=1) / "first_word" / "table08_patterns.csv")
+    assert list(table["pattern"]) == ["find -> find -> echo"]
+
+
+def categories(out_dir):
+    table = pd.read_csv(out_dir / "first_word" / "pattern_categories.csv")
+    return dict(zip(table["pattern"], table["category"]))
+
+
+def test_the_pattern_category_file_is_prefilled_by_rules(tmp_path):
+    make_task(tmp_path, [
+        branch(0, 0.0, calls=[turn("ls"), turn("cat a"), turn("cat b"), turn("edit f"), turn("python t.py"), turn("submit")]),
+        branch(1, 0.0, calls=[turn("edit f"), turn("edit g"), turn("ls"), turn("python r.py"), turn("ls"), turn("ls")]),
+        branch(2, 0.0, calls=[turn("find ."), turn("ls"), turn("grep x"), turn("pip i"), turn("pip i"), turn("pip i")]),
+    ])
+    assert categories(analyse_labelled(tmp_path)) == {
+        "ls -> cat -> cat": "Localization (Line)",
+        "edit -> python -> submit": "Submission",
+        "edit -> edit -> ls": "Editing",
+        "python -> ls -> ls": "Reproduction",
+        "find -> ls -> grep": "Localization (File)",
+        "pip -> pip -> pip": "Other",
+    }
+
+
+def test_a_rerun_keeps_edited_categories_and_adds_new_patterns(tmp_path):
+    make_task(tmp_path, [branch(0, 0.0, calls=[turn("ls"), turn("cat a"), turn("cat b")])])
+    out_dir = analyse_labelled(tmp_path)
+    path = out_dir / "first_word" / "pattern_categories.csv"
+    path.write_text(path.read_text().replace("Localization (Line)", "Reproduction"))  # the user's correction
+    make_task(tmp_path, [branch(0, 0.0, calls=[turn("find ."), turn("ls"), turn("grep x")])], task="repo__repo-2")
+    assert categories(analyse_labelled(tmp_path)) == {
+        "ls -> cat -> cat": "Reproduction",
+        "find -> ls -> grep": "Localization (File)",
+    }
+
+
+def test_fig16_gives_each_categorys_share_of_the_window_patterns_per_config(tmp_path):
+    make_task(tmp_path, [
+        branch(0, 0.0, calls=[turn("ls"), turn("cat a"), turn("cat b"), turn("edit f"), turn("edit g"), turn("ls")]),
+        branch(1, 0.0, calls=[turn("find ."), turn("ls"), turn("grep x"), turn("edit f"), turn("edit g"), turn("ls")]),
+        branch(0, 0.95, calls=[turn("ls"), turn("cat a"), turn("cat b")], resolved=True),
+    ])
+    out_dir = analyse_labelled(tmp_path)
+    fig16 = pd.read_csv(out_dir / "first_word" / "fig16_pattern_categories.csv")
+    full = fig16[(fig16["config"] == "full") & (fig16["outcome"] == "non-resolved")]
+    assert sorted(full[["window", "category", "count", "n_patterns", "fraction"]].itertuples(index=False, name=None)) == [
+        (0, "Localization (File)", 1, 2, 0.5), (0, "Localization (Line)", 1, 2, 0.5), (1, "Editing", 2, 2, 1.0),
+    ]
+    compressed = fig16[fig16["config"] == "compressed@0.95"]
+    assert list(zip(compressed["outcome"], compressed["category"], compressed["count"])) == [
+        ("resolved", "Localization (Line)", 1),
+    ]
+    assert (out_dir / "first_word" / "fig16_pattern_categories.png").exists()
+
+    # a corrected category is what Fig 16 counts on the next run
+    path = out_dir / "first_word" / "pattern_categories.csv"
+    path.write_text(path.read_text().replace("ls -> cat -> cat,Localization (Line)", "ls -> cat -> cat,Reproduction"))
+    fig16 = pd.read_csv(analyse_labelled(tmp_path) / "first_word" / "fig16_pattern_categories.csv")
+    assert "Localization (Line)" not in set(fig16["category"])
+
+
+def test_patterns_use_the_labels_not_the_top_n_grouping(tmp_path):
+    make_task(tmp_path, [branch(0, 0.0, calls=[turn("ls"), turn("ls"), turn("ls"), turn("find ."), turn("cat a"), submit()])])
+    out_dir = analyse_labelled(tmp_path, top_n=1, min_pattern_count=1)
+    assert set(pd.read_csv(out_dir / "first_word" / "table08_patterns.csv")["pattern"]) == {
+        "ls -> ls -> ls", "find -> cat -> echo",
+    }
+    assert set(categories(out_dir)) == {"ls -> ls -> ls", "find -> cat -> echo"}

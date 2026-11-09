@@ -120,3 +120,43 @@ def plot_action_kde(
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
+
+
+def plot_pattern_categories(
+    frequencies: pd.DataFrame, configs: list[str], categories: tuple, n_trajectories: dict[tuple, int], path: Path,
+) -> None:
+    """Fig 16: the share of each pattern category among the window patterns, per 3-turn window,
+    one column of panels per Config on shared axes, resolved on top and non-resolved below. Each
+    bar is labelled with its window's number of patterns, since a late window may hold only one.
+    `n_trajectories` maps (config, outcome) to its n. A category a user added to the mapping
+    file is drawn after `categories`."""
+    panels = configs or ["no graded trajectories"]
+    order = list(categories) + sorted(set(frequencies["category"]) - set(categories))
+    cmap = plt.get_cmap("tab10")
+    colors = {category: cmap(i % cmap.N) for i, category in enumerate(order)}
+    windows = frequencies.drop_duplicates("window").sort_values("window")
+    fig, axes = plt.subplots(len(OUTCOMES), len(panels), sharex=True, sharey=True,
+                             figsize=(4 * len(panels), 6), squeeze=False)
+    for row, outcome in enumerate(OUTCOMES):
+        for col, config in enumerate(panels):
+            ax = axes[row][col]
+            group = frequencies[(frequencies["config"] == config) & (frequencies["outcome"] == outcome)]
+            table = group.pivot_table(index="window", columns="category", values="fraction", aggfunc="sum", fill_value=0)
+            bottom = pd.Series(0.0, index=table.index)
+            for category in order:
+                if category in table.columns:
+                    ax.bar(table.index, table[category], bottom=bottom, color=colors[category], width=0.8)
+                    bottom += table[category]
+            for window, n_patterns in group.groupby("window")["n_patterns"].first().items():
+                ax.text(window, 1.01, str(n_patterns), ha="center", va="bottom", fontsize="xx-small")
+            ax.set_title(f"{config}, {outcome} (n={n_trajectories.get((config, outcome), 0)})", fontsize="small", pad=10)
+            ax.set_xticks(list(windows["window"]), list(windows["turns"]), fontsize="x-small", rotation=45)
+            if row == len(OUTCOMES) - 1:
+                ax.set_xlabel("turns from branch point")
+        axes[row][0].set_ylabel("share of window patterns")
+    handles = [plt.Rectangle((0, 0), 1, 1, color=colors[c]) for c in order]
+    fig.legend(handles, order, loc="center right", fontsize="small")
+    fig.suptitle("Fig 16: pattern categories per 3-turn window (n patterns above each bar)", fontsize="medium")
+    fig.tight_layout(rect=(0, 0, 0.82, 1))
+    fig.savefig(path, dpi=150)
+    plt.close(fig)

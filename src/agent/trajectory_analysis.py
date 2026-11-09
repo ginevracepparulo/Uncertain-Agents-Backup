@@ -18,7 +18,8 @@ run's `git_commit` go to `settings.json`.
 
 Each turn then gets an Action label from a labeller (`action_labeller`), an Exit action is
 appended to each trajectory that did not submit, and the label-dependent outputs (`actions.csv`,
-Figs 7, 17 and 18) go to one subfolder per labeller.
+Figs 7, 16, 17 and 18, Table 8 and the editable `pattern_categories.csv`) go to one subfolder per
+labeller.
 Outputs go to `{results_root}/trajectory_analysis/{model}/{press}/{mode}/`.
 
     python src/agent/trajectory_analysis.py --results_root results --model qwen3_32b \\
@@ -39,9 +40,12 @@ SRC_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SRC_DIR))
 
 from output.trajectory_plots import (  # noqa: E402
-    plot_action_kde, plot_actions_per_turn, plot_turns_and_tokens, plot_turns_histogram,
+    plot_action_kde, plot_actions_per_turn, plot_pattern_categories, plot_turns_and_tokens, plot_turns_histogram,
 )
 from agent.action_labeller import LABELLERS, Labeller, RuleBasedLabeller  # noqa: E402
+from agent.action_patterns import (  # noqa: E402
+    CATEGORIES, category_frequencies, pattern_categories, pattern_table, window_patterns,
+)
 from agent.trajectory_settings import SettingsCheck  # noqa: E402
 from run_dir import config_label  # noqa: E402
 
@@ -346,8 +350,23 @@ def _write_action_figures(actions: pd.DataFrame, configs: list[str], table: pd.D
                               "fraction of running trajectories", out_dir / f"fig18_actions_per_turn_normalised_{config}.png")
 
 
+def _write_pattern_outputs(
+    actions: pd.DataFrame, configs: list[str], table: pd.DataFrame, labeller: Labeller, min_pattern_count: int,
+    out_dir: Path,
+) -> None:
+    """Table 8 (pooled over Configs), the editable mapping file, and Fig 16 with its CSV."""
+    patterns = window_patterns(actions, TRAJECTORY_KEY)
+    pattern_table(patterns, min_pattern_count).to_csv(out_dir / "table08_patterns.csv", index=False)
+    categories = pattern_categories(out_dir / "pattern_categories.csv", patterns["pattern"], labeller.edit_labels)
+    fig16 = category_frequencies(patterns, categories)
+    fig16.to_csv(out_dir / "fig16_pattern_categories.csv", index=False)
+    n_trajectories = table.groupby(["config", "outcome"]).size().to_dict()
+    plot_pattern_categories(fig16, configs, CATEGORIES, n_trajectories, out_dir / "fig16_pattern_categories.png")
+
+
 def analyse(
     results_root: Path, model: str, press: str, mode: str, labellers: Optional[list[Labeller]] = None, top_n: int = 15,
+    min_pattern_count: int = 2,
 ) -> Path:
     """Writes the trajectory analysis of one (model, press, mode) slice; returns its folder.
     Label-dependent outputs go to one subfolder per labeller (default: the rule-based one)."""
@@ -376,6 +395,7 @@ def analyse(
         actions = group_rare_actions(action_table(trajectories, labeller), top_n)
         actions.to_csv(labeller_dir / "actions.csv", index=False)
         _write_action_figures(actions, configs, table, labeller_dir)
+        _write_pattern_outputs(actions, configs, table, labeller, min_pattern_count, labeller_dir)
     return out_dir
 
 
@@ -390,11 +410,12 @@ def main(
     mode: str = typer.Option(..., "--mode", help="{regime}_{eviction}, e.g. sampled_prefill"),
     labeller: list[str] = typer.Option(["rule_based"], "--labeller", help=f"Action labeller(s): {sorted(LABELLERS)}"),
     top_n: int = typer.Option(15, "--top_n", "--top-n", help="Labels outside the N most common become `other`"),
+    min_pattern_count: int = typer.Option(2, "--min_pattern_count", "--min-pattern-count", help="Table 8 keeps patterns seen at least this often"),
 ) -> None:
     unknown = set(labeller) - set(LABELLERS)
     if unknown:
         raise typer.BadParameter(f"unknown labeller(s) {sorted(unknown)}; known: {sorted(LABELLERS)}")
-    out_dir = analyse(results_root, model, press, mode, [LABELLERS[name]() for name in labeller], top_n)
+    out_dir = analyse(results_root, model, press, mode, [LABELLERS[name]() for name in labeller], top_n, min_pattern_count)
     print(f"-> {out_dir}")
 
 
