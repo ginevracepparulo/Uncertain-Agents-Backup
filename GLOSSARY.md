@@ -78,6 +78,39 @@ turn under that ratio, from `unroll.csv`. The same summary is written once per s
 ratio, then continued at full attention and tested. One row of `unroll.csv` per (turn, ratio).
 `calibrate_against_rollouts.py` summarises the entropy run with the rollout outcome as the score.
 
+**Trajectory**: the sequence of turns an agent actually executed in one episode, from its first
+turn to its exit. A *recorded trajectory* is the original full-attention episode; a rollout also
+has a trajectory (the replayed prefix, then its own turns from the branch point on). Trajectory
+analyses of rollouts count only the turns from the branch point on, indexed from 0 at k.
+
+**Action label**: the name a labeller gives a turn's command, used as the unit of every
+per-action statistic. Different labellers (rule-based, LLM taxonomy) give different labels for the
+same command, so trajectory statistics are always reported per labeller.
+
+**Exit action**: a synthetic final action appended to a trajectory that ended without the agent
+submitting, taken from its exit status: `exit_limit` (step limit), `exit_format` (repeated format
+errors), `exit_error` (anything else). Not a turn; it records how the episode ended.
+
+**Failed edit**: a turn whose action label is an edit (writing or in-place modifying a file) that
+either exits nonzero or is the most recent edit (at or after the branch point) to the file that a
+later `SyntaxError` or `IndentationError` traceback names. The file match is a heuristic, not a
+proof of cause. A *recovery* is a run of consecutive failed edits followed directly by a
+successful edit; a run followed by a non-edit action is an *unsuccessful recovery*.
+
+**Branch point (k)**: the turn of a recorded trajectory at which a rollout departs from it: the
+turn decoded under the rollout's ratio. Turns before k are replayed from the recording.
+
+**Turn**: one agent reply that contains exactly one action and was executed. Format-error retries
+(replies with zero or several actions, answered by a format-error message) are not turns; they are
+counted separately.
+
+**Resolved**: a trajectory or rollout whose final patch passes the official SWE-bench verdict
+(all FAIL_TO_PASS and PASS_TO_PASS tests), not merely a zero return code from the test script.
+Its complement is *non-resolved*. Trajectory analyses split every figure by these two populations.
+A rollout with no official verdict is *ungraded*: neither resolved nor non-resolved, and left out
+of trajectory analyses entirely.
+_Avoid_: `success` or `tests_passed` as a synonym.
+
 **Replay**: feeding tokens the model did not choose -- another config's draws, a reference
 answer -- back through a cache to read what it predicted at each position (`decoding.replay`).
 The KL passes replay `full`'s draws under a compressed cache; teacher-forcing replays the

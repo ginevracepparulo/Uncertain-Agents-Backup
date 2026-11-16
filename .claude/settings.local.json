@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.venv/bin/python -m pytest tests/test_sequence_kl.py -q)",
+      "Bash(.venv/bin/python evaluation/entropy_analysis.py --model unsloth/Llama-3.2-1B-Instruct --teacher_forcing False --dataset longbench --data_dir hotpotqa --n_samples 4 --compression_ratios \"[0.0, 0.5]\" --n_mc_samples 8 --max_new_tokens 12 --max_context_length 320 --output_dir ./results/entropy_analysis/q_check)",
+      "Bash(echo \"exit=$?\")",
+      "Read(//private/tmp/**)"
+    ]
+  }
+}
