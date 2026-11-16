@@ -7,15 +7,16 @@ The store they are derived from (records, draws, config.json, ...) is `run_dir.R
 """
 
 import logging
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Iterator, Optional
 
 import pandas as pd
 
 from dataset.create_agentic_tasks import SPANS
 from output.entropy_plots import FigureStyle
 from output.figure_sets import sampled_figures, teacher_forced_figures
-from output.read_write_convergence import write_convergence_outputs
+from output.read_write_convergence import write_convergence_outputs, write_step_variance_outputs
 from output.sampled_aggregate import aggregate_sampled, build_sampled_comparison
 from output.scores import ScoreSource
 from run_dir import RunDir, context_lengths
@@ -93,15 +94,42 @@ def write_span_outputs(
         write_teacher_forced_outputs(subset, span_dir, ratios, n_sink, press_name, style)
 
 
+@dataclass(frozen=True)
+class StepVarianceInputs:
+    """What the per-step variance outputs need beside the rows: a reader of the per-step terms of
+    one span, one task at a time (`read_tasks(columns)`, see `RunDir.step_terms_by_task`), and the
+    convergence layout they are cut by (`convergence_layout`)."""
+
+    read_tasks: Callable[[Optional[list[str]]], Iterator[pd.DataFrame]]
+    grid: list[int]
+    nested: bool
+    n_trials: int
+
+
+def convergence_layout(run_dir: RunDir, convergence: pd.DataFrame) -> Optional[tuple[list[int], bool, int]]:
+    """(grid, nested, n_trials) of `run_dir`'s convergence trace, from its config.json args:
+    `is_mc_nested` (True for runs that predate it), `n_mc_trials` (1), and `convergence_grid`, or,
+    when it was left to the default, the N values the trace holds. None when there is no trace."""
+    args = run_dir.config.get("args", {})
+    grid = args.get("convergence_grid")
+    if grid is None:
+        if convergence is None or convergence.empty:
+            return None
+        grid = sorted(int(n) for n in convergence["N"].unique())
+    return [int(n) for n in grid], bool(args.get("is_mc_nested", True)), int(args.get("n_mc_trials", 1))
+
+
 def write_sampled_folder(
     rows: pd.DataFrame, convergence: Optional[pd.DataFrame], scores: ScoreSource, span: str, out_dir: Path,
     n_ece_bins: int, ece_bin_strategy: str, compute_sequence_KL: bool, n_mc_samples: int, style: FigureStyle,
+    step_variance: Optional[StepVarianceInputs] = None,
 ) -> None:
     """
     Every sampled-regime CSV and figure for one set of rows (one span of a run), scored by
     `scores`: `per_config.csv`, `comparison.csv`, `summary.csv` (accuracy, ECE, the score
     source's dataset-level metrics), `convergence_summary.csv` and the convergence figures
-    (when `convergence` is given), the calibration and quality figures, and, with
+    (when `convergence` is given), the per-step variances and their figures (when
+    `step_variance` is given), the calibration and quality figures, and, with
     `compute_sequence_KL`, the distortion figures. The unsplit rows and each span's go through
     this same function, so the folders differ only in their rows and their score.
     """
@@ -112,6 +140,10 @@ def write_sampled_folder(
     per_config.to_csv(out_dir / "per_config.csv", index=False)
     if convergence is not None:
         write_convergence_outputs(convergence, out_dir, style)
+    if step_variance is not None:
+        write_step_variance_outputs(
+            step_variance.read_tasks, step_variance.grid, step_variance.nested, step_variance.n_trials, out_dir, style,
+        )
 
     comparison = build_sampled_comparison(per_config)
     comparison.to_csv(out_dir / "comparison.csv", index=False)
@@ -178,20 +210,37 @@ def summarize_sampled_run(
         logger.error(f"No task produced usable records in {run_dir.path}, aborting.")
         return
     convergence = run_dir.convergence() if with_convergence else None
+    # Only runs made with --save_step_terms have per-step terms; the variances are cut by the
+    # same grid blocks as the convergence trace. The terms are read task by task, never whole.
+    has_steps = with_convergence and run_dir.has_step_terms()
+    layout = convergence_layout(run_dir, convergence) if has_steps else None
 
     def span_convergence(span: str) -> Optional[pd.DataFrame]:
         if convergence is None or convergence.empty or not run_dir.agentic:
             return convergence
         return convergence[convergence["span"] == span]
 
+    def span_step_variance(span: str) -> Optional[StepVarianceInputs]:
+        if layout is None:
+            return None
+
+        def read_tasks(columns: Optional[list[str]] = None) -> Iterator[pd.DataFrame]:
+            if not run_dir.agentic:
+                yield from run_dir.step_terms_by_task(columns)
+                return
+            for frame in run_dir.step_terms_by_task(None if columns is None else [*columns, "span"]):
+                yield frame[frame["span"] == span]
+
+        return StepVarianceInputs(read_tasks, *layout)
+
     spans = [span for span in SPANS if run_dir.agentic and span in set(records["span"])]
     args = (n_ece_bins, ece_bin_strategy, compute_sequence_KL, n_mc_samples, style)
     for span in spans:
         rows = records[records["span"] == span]
         logger.info(f"--- {span} tokens only ({rows['task_id'].nunique()} task(s)) ---")
-        write_sampled_folder(rows, span_convergence(span), scores, span, out_dir / span, *args)
+        write_sampled_folder(rows, span_convergence(span), scores, span, out_dir / span, *args, span_step_variance(span))
     rows = records[records["span"] == "all"] if run_dir.agentic else records
-    write_sampled_folder(rows, span_convergence("all"), scores, "all", out_dir, *args)
+    write_sampled_folder(rows, span_convergence("all"), scores, "all", out_dir, *args, span_step_variance("all"))
 
 
 def summarize_teacher_forced_run(run_dir: RunDir, n_sink: int, press_name: str, style: FigureStyle) -> None:

@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 import torch
 
-from convergence import draws_table
+from convergence import draws_table, step_terms_table
 from entropy_metrics import mean_estimate
 from output.mc_shards import mc_shard_sizes
 from run_dir import RunDir, config_label
@@ -27,6 +27,18 @@ def sampled_rows(task_id, ratios=(0.0, 0.5), span=None, value=1.0):
                "gold": "N/A", "predicted_answer": "None"}
         rows.append(row if span is None else {**row, "span": span})
     return pd.DataFrame(rows)
+
+
+def step_terms(task_id, labels=("full", "compressed@0.5"), n=4, length=3, offset=0):
+    """`step_terms_table`'s layout: every draw `length` steps long, H metrics only."""
+    frames = []
+    for label in labels:
+        for metric, sign in (("H_rb_noise_step", 1.0), ("H_rb_cross_step", -1.0)):
+            ids = {"task_id": str(task_id), "ratio": 0.5, "config_label": label, "metric": metric}
+            terms = torch.full((n, length), sign, dtype=torch.float64)
+            frame = step_terms_table(terms, torch.full((n,), length), ids)
+            frames.append(frame.assign(draw=frame["draw"] + offset))
+    return pd.concat(frames, ignore_index=True)
 
 
 def draws(task_id, labels=("full", "compressed@0.5"), n=4, offset=0, span=None):
@@ -173,6 +185,60 @@ def test_merge_ratio_shards_keeps_one_full(tmp_path):
 
     merged.merge_shards(shards, grid=None)  # merging again rewrites rather than appends
     assert len(merged.records()) == 3 and len(merged.draws()) == 12
+
+
+def test_step_terms_written_beside_draws(tmp_path):
+    run = RunDir.create(tmp_path / "run", "sampled", False, {})
+    run.append_task("0", sampled_rows(0), draws=draws(0), step_terms=step_terms(0))
+    run.append_task("1", sampled_rows(1), draws=draws(1))  # a run without --save_step_terms writes none
+    assert (run.path / "draws" / "steps" / "task_0.parquet").exists()
+    assert not (run.path / "draws" / "steps" / "task_1.parquet").exists()
+    assert len(run.step_terms()) == 2 * 2 * 4 * 3  # (config, metric, draw, step)
+    assert list(run.step_terms().columns) == [*run.draws().columns[:-1], "step", "value"]  # draws' layout plus step
+    assert len(run.draws()) == 16  # the steps subdirectory is not read as draws
+
+
+def test_merge_mc_shards_stacks_step_terms(tmp_path):
+    shards = []
+    for k in range(2):
+        shard = RunDir.create(tmp_path / f"mc{k}", "sampled", False, {})
+        shard.append_task("0", sampled_rows(0), draws=draws(0, offset=4 * k), step_terms=step_terms(0, offset=4 * k))
+        shards.append(shard)
+    merged = RunDir.create(tmp_path / "merged", "sampled", False, {})
+    merged.merge_shards(shards, grid=None)
+    pooled = merged.step_terms()
+    assert len(pooled) == 2 * 2 * 8 * 3
+    assert sorted(pooled["draw"].unique()) == list(range(8))  # both shards' draws, numbered globally
+    merged.merge_shards(shards, grid=None)  # merging again rewrites rather than appends
+    assert len(merged.step_terms()) == 2 * 2 * 8 * 3
+
+
+def sampled_answers(task_id, labels=("full", "compressed@0.5"), n=4, offset=0):
+    """`sampled_run.sampled_answers_frame`'s layout, with multi-line text that needs quoting."""
+    return pd.DataFrame([
+        {"task_id": str(task_id), "ratio": 0.0 if label == "full" else 0.5, "config_label": label,
+         "draw": offset + i, "length": 3, "answer": f"**{label} {offset + i}**\n\nline, two" if i else "None"}
+        for label in labels for i in range(n)
+    ])
+
+
+def test_sampled_answers_round_trip_and_merge(tmp_path):
+    shards = []
+    for k in range(2):
+        shard = RunDir.create(tmp_path / f"mc{k}", "sampled", False, {})
+        shard.append_task("0", sampled_rows(0), draws=draws(0, offset=4 * k), sampled_answers=sampled_answers(0, offset=4 * k))
+        shards.append(shard)
+    stored = shards[1].sampled_answers()
+    pd.testing.assert_frame_equal(stored, sampled_answers(0, offset=4))  # newlines, commas and "None" survive
+    # A ratio split re-runs `full`: its draws come twice and are kept once.
+    ratio = RunDir.create(tmp_path / "r", "sampled", False, {})
+    ratio.append_task("0", sampled_rows(0), sampled_answers=sampled_answers(0, labels=("full",)))
+    merged = RunDir.create(tmp_path / "merged", "sampled", False, {})
+    merged.merge_shards([*shards, ratio], grid=None)
+    pooled = merged.sampled_answers()
+    assert len(pooled) == 2 * 8
+    assert sorted(pooled["draw"].unique()) == list(range(8))  # both shards' draws, numbered globally
+    assert not (RunDir.create(tmp_path / "plain", "sampled", False, {}).path / "sampled_answers.csv").exists()
 
 
 def test_merge_skips_unfinished_shards(tmp_path):

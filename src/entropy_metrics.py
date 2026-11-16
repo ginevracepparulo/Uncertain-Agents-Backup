@@ -305,3 +305,39 @@ def sequence_KL_rb_estimate(step_KL: torch.Tensor, mask: Optional[torch.Tensor] 
         se=(terms.var(unbiased=True).item() / n) ** 0.5,
         n_samples=n,
     )
+
+
+def rb_decomposition_terms(step_naive: torch.Tensor, step_rb: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    Per-draw terms of the split of the Rao-Blackwellized estimator's variance gain over the naive
+    one, in bits^2, both (n_samples,):
+
+        s_t = step_naive        the naive per-step term of the drawn token (-log p, or the log-ratio)
+        k_t = step_rb           its expectation given the prefix, E[s_t | y_<t] (step entropy or step KL)
+        m_t = s_t - k_t         the luck of token t, E[m_t | y_<t] = 0
+        F_t = sum_{u>t} k_u     the realized RB total after step t
+
+        noise_i = sum_t m_t^2           mean -> sum_t Var(m_t)
+        cross_i = sum_t m_t * F_t       mean -> sum_t Cov(m_t, g_t),  g_t = E[F_t | y_<=t]
+
+    so that Var(naive) - Var(RB) = E[noise] + 2 E[cross]. RB removes the noise but loses the cross
+    term, which is negative when a luckier-than-average token leaves less entropy / KL for the rest
+    of the draw; RB has the larger variance when E[cross] < -E[noise] / 2. `F_t` stands in for `g_t`
+    because m_t is fixed by y_<=t, so E[m_t F_t] = E[m_t E[F_t | y_<=t]].
+
+    Both inputs are (n_samples, T) in nats and zero past each row's length, which is decided by the
+    prefix (a row stops at its drawn stop token), so the split is exact in expectation. A span mask
+    is not: whether a token is in the action span can depend on later tokens.
+    """
+    noise, cross = rb_decomposition_steps(step_naive, step_rb)
+    return noise.sum(dim=1), cross.sum(dim=1)
+
+
+def rb_decomposition_steps(step_naive: torch.Tensor, step_rb: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """The per-step summands of `rb_decomposition_terms`, (n_samples, T) each in bits^2: m_t^2 and
+    m_t * F_t at every step of every draw, zero past each row's length. Their mean over draws at
+    step t estimates Var(m_t) and Cov(m_t, g_t), the step's share of RB's gain and loss."""
+    s, k = step_naive.double(), step_rb.double()
+    m = s - k
+    future = k.flip(1).cumsum(dim=1).flip(1) - k
+    return m * m / LOG2**2, m * future / LOG2**2

@@ -16,7 +16,7 @@ from transformers import PreTrainedModel, PreTrainedTokenizer
 
 from agent.agent_utils import ContextTooLong, category_samples_frame, sampled_categories, sampled_span_masks
 from decoding import REPLAY_BLOCK, PrefilledPrompt, as_prefilled, decode, prefill_prompt, replay, sample, stop_token_ids
-from convergence import DRAWS_COLUMNS
+from convergence import DRAWS_COLUMNS, STEP_TERMS_COLUMNS
 from dataset.benchmark_tasks import Task
 from entropy_metrics import SampledOutput
 from mc_batching import mc_batch_size_for_context, run_chunks_with_backoff
@@ -254,6 +254,25 @@ def score_sequences_KL_rb(
     )
 
 
+SAMPLED_ANSWERS_COLUMNS = ["task_id", "ratio", "config_label", "draw", "length", "answer"]
+
+
+def sampled_answers_frame(tokenizer: PreTrainedTokenizer, sampled: SampledOutput, ids: dict) -> pd.DataFrame:
+    """
+    The decoded text of every draw of one config, one row per draw with `SAMPLED_ANSWERS_COLUMNS`
+    (`RunDir.sampled_answers`): its first `length` tokens, decoded as the greedy
+    `predicted_answer` is (special tokens skipped, stripped). Draw i is the draw behind draw i of
+    the config's `H_seq` terms in `draws/`; the `KL_*` terms are `full`'s draws, so their text is
+    the `full` rows. `ids` supplies `task_id`, `ratio` and `config_label`.
+    """
+    lengths = sampled.lengths.tolist()
+    texts = tokenizer.batch_decode(
+        [row[:n] for row, n in zip(sampled.sequences.tolist(), lengths)], skip_special_tokens=True
+    )
+    frame = pd.DataFrame({"draw": range(len(texts)), "length": lengths, "answer": [t.strip() for t in texts]})
+    return frame.assign(**{c: ids[c] for c in ("task_id", "ratio", "config_label")})[SAMPLED_ANSWERS_COLUMNS]
+
+
 def process_task_sampled(
     model: PreTrainedModel,
     tokenizer: PreTrainedTokenizer,
@@ -263,7 +282,7 @@ def process_task_sampled(
     sampling: SamplingSpec,
     classify_fn: Optional[Callable[[list[str]], list[str]]] = None,
     run_label: str = "",
-) -> tuple[pd.DataFrame, dict[str, list[str]], pd.DataFrame, pd.DataFrame]:
+) -> tuple[pd.DataFrame, dict[str, list[str]], pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
     Sampled regime. For each KV-caching config -- `full` attention plus every user
     compression ratio (0.0 skipped, == full) -- this does two passes over the 
@@ -314,7 +333,7 @@ def process_task_sampled(
     chunk that still runs out of memory is halved and retried. `run_label` names the run
     (dataset, or the agent trajectory's instance) in those logs.
 
-    Returns:`(per_config, category_samples, convergence, draws)`:
+    Returns:`(per_config, category_samples, convergence, draws, step_terms, sampled_answers)`:
         - `per_config` is the long layout, one row per (task, config[, span]), identified by
         `config_label` ("full" / "compressed@r") and `ratio` (0.0 for `full`). The KL and IG
         columns are NaN on the `full` row: they compare a compressed config against `full`
@@ -329,6 +348,11 @@ def process_task_sampled(
         - `draws` is the per-draw terms behind every metric of every span, one row per
         (config, [span,] metric, draw) with `DRAWS_COLUMNS` (see `draws_table`), for the offline
         Monte Carlo study (`RunDir.draws`, `analytic_bootstrap.py`).
+        - `step_terms` is, with `sampling.save_step_terms`, the per-step split of RB's variance
+        gain, one row per (config, metric, draw, step) with `STEP_TERMS_COLUMNS` (see
+        `step_terms_table`); empty otherwise.
+        - `sampled_answers` is, with `sampling.save_sampled_answers`, the decoded text of every
+        draw of every config, one row per (config, draw) (`sampled_answers_frame`); empty otherwise.
     """
     # This job's share of the draws and its convergence grid (`SamplingSpec`); `budget` is resolved.
     n_mc_samples, grid = sampling.draws, list(sampling.grid)
@@ -372,12 +396,14 @@ def process_task_sampled(
         sampled: Optional[SampledOutput] = None,
         KL_inputs_by_span: Optional[dict[str, dict]] = None,
         full_categories: Optional[list[str]] = None,
-    ) -> tuple[list[dict], Optional[list[str]], list[pd.DataFrame], list[pd.DataFrame]]:
+    ) -> tuple[list[dict], Optional[list[str]], list[pd.DataFrame], list[pd.DataFrame], list[pd.DataFrame], list[pd.DataFrame]]:
         """Run one config's passes from its shared prefill -- sampling (skipped for `full`,
         whose draws are passed in as `sampled`) and greedy decoding -- label the draws, and
-        hand the tensors to `sampled_config_metrics` for the rows, convergence traces and
-        per-draw terms. `KL_inputs_by_span` is `build_KL_inputs` of `full`'s draws scored
-        under this config; None for `full` itself."""
+        hand the tensors to `sampled_config_metrics` for the rows, convergence traces,
+        per-draw terms and (with `sampling.save_step_terms`) per-step terms, plus (with
+        `sampling.save_sampled_answers`) the decoded draws.
+        `KL_inputs_by_span` is `build_KL_inputs` of `full`'s draws scored under this config;
+        None for `full` itself."""
         if sampled is None:
             sampled = run_sampled_task(
                 model, prefilled, press, n_mc_samples, max_new_tokens, stop_ids, sample_batch_size,
@@ -392,7 +418,7 @@ def process_task_sampled(
         # `full_categories` is only passed for a compressed config, once `full`'s are known.
         categories = sampled_categories(tokenizer, sampled.sequences, sampled.lengths, classify_fn) if categorize else None
 
-        rows_out, convergence_frames, draws_frames = sampled_config_metrics(
+        rows_out, convergence_frames, draws_frames, step_frames = sampled_config_metrics(
             sampled,
             {"task_id": task.task_id, "ratio": ratio, "config_label": label},
             grid,
@@ -404,8 +430,11 @@ def process_task_sampled(
             categories=categories,
             full_categories=full_categories,
             nested=sampling.is_mc_nested,
+            save_step_terms=sampling.save_step_terms,
         )
-        return rows_out, categories, convergence_frames, draws_frames
+        ids = {"task_id": task.task_id, "ratio": ratio, "config_label": label}
+        answers = [sampled_answers_frame(tokenizer, sampled, ids)] if sampling.save_sampled_answers else []
+        return rows_out, categories, convergence_frames, draws_frames, step_frames, answers
 
     # One prefill per config, shared by every pass that runs under it (see 
     # `PrefilledPrompt`): for `full` that is the sampling and greedy passes, and for
@@ -420,7 +449,7 @@ def process_task_sampled(
         model, full_prefilled, None, n_mc_samples, max_new_tokens, stop_ids, sample_batch_size,
         oom_label=f"{oom_label} full",
     )
-    rows, full_categories, convergence_frames, draws_frames = run_config(
+    rows, full_categories, convergence_frames, draws_frames, step_frames, answer_frames = run_config(
         config_label(0.0), 0.0, None, full_prefilled, sampled=full_sampled
     )
     category_samples: dict[str, list[str]] = {"full": full_categories} if full_categories is not None else {}
@@ -463,20 +492,24 @@ def process_task_sampled(
             KL_inputs_by_span = build_KL_inputs(
                 full_sampled, comp_steps, step_KL, full_span_masks, label=f"task {task.task_id} ratio {ratio}"
             )
-        comp_rows, comp_categories, comp_convergence, comp_draws = run_config(
+        comp_rows, comp_categories, comp_convergence, comp_draws, comp_steps_frames, comp_answers = run_config(
             config_label(ratio), ratio, press, prefilled,
             KL_inputs_by_span=KL_inputs_by_span, full_categories=full_categories,
         )
         rows.extend(comp_rows)
         convergence_frames.extend(comp_convergence)
         draws_frames.extend(comp_draws)
+        step_frames.extend(comp_steps_frames)
+        answer_frames.extend(comp_answers)
         if comp_categories is not None:
             category_samples[config_label(ratio)] = comp_categories
         del prefilled  # don't hold this ratio's cache while the next ratio prefills
 
     convergence = pd.concat(convergence_frames, ignore_index=True) if convergence_frames else pd.DataFrame()
     draws = pd.concat(draws_frames, ignore_index=True) if draws_frames else pd.DataFrame(columns=DRAWS_COLUMNS)
-    return with_information_gain(pd.DataFrame.from_records(rows)), category_samples, convergence, draws
+    step_terms = pd.concat(step_frames, ignore_index=True) if step_frames else pd.DataFrame(columns=STEP_TERMS_COLUMNS)
+    answers = pd.concat(answer_frames, ignore_index=True) if answer_frames else pd.DataFrame(columns=SAMPLED_ANSWERS_COLUMNS)
+    return with_information_gain(pd.DataFrame.from_records(rows)), category_samples, convergence, draws, step_terms, answers
 
 
 def run_sampled_tasks(
@@ -486,8 +519,8 @@ def run_sampled_tasks(
 ) -> None:
     """
     The per-task half of the sampled regime: run `process_task_sampled` on each task and
-    store its rows in `run_dir` (records, convergence traces, draws, category samples and the
-    task's scorer inputs) as soon as it finishes, so a killed job keeps every completed
+    store its rows in `run_dir` (records, convergence traces, draws, per-step terms with
+    `sampling.save_step_terms`, the decoded draws with `sampling.save_sampled_answers`, category samples and the task's scorer inputs) as soon as it finishes, so a killed job keeps every completed
     task. Nothing here looks across tasks; `summarize_sampled_run` does that afterwards.
     `after_task` runs after each task is written (main uses it to persist the taxonomy).
 
@@ -499,7 +532,7 @@ def run_sampled_tasks(
     """
     for task in tasks:
         try:
-            df, category_samples, convergence, draws = process_task_sampled(
+            df, category_samples, convergence, draws, step_terms, answers = process_task_sampled(
                 model, tokenizer, task, compression, budget, sampling, classify_fn, run_label
             )
         except ContextTooLong as e:
@@ -511,9 +544,12 @@ def run_sampled_tasks(
                 mc_trial=sampling.mc_trial, n_mc_trials=sampling.n_trials,
             )
             draws = draws.assign(draw=draws["draw"] + sampling.draw_offset)
+            step_terms = step_terms.assign(draw=step_terms["draw"] + sampling.draw_offset)
+            answers = answers.assign(draw=answers["draw"] + sampling.draw_offset)
         run_dir.append_task(
-            task.task_id, df, convergence=convergence, draws=draws,
-            categories=category_samples_frame(category_samples, task.task_id), scorer_inputs=task.raw or {},
+            task.task_id, df, convergence=convergence, draws=draws, step_terms=step_terms,
+            categories=category_samples_frame(category_samples, task.task_id), sampled_answers=answers,
+            scorer_inputs=task.raw or {},
         )
         if after_task is not None:
             after_task()

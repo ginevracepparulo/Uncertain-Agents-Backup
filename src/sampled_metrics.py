@@ -23,13 +23,16 @@ from categorical_metrics import (
     categorical_entropy_estimate,
     categorical_KL_estimate,
 )
-from convergence import CONVERGENCE_COLUMNS, convergence_table2, draws_table
+from convergence import CONVERGENCE_COLUMNS, convergence_table2, draws_table, step_terms_table
 from entropy_metrics import (
+    LOG2,
     KL_rb_terms,
     KL_terms,
     SampledOutput,
     SequenceKLEstimate,
     entropy_rb_terms,
+    mean_estimate,
+    rb_decomposition_steps,
     sequence_entropy_estimate,
     sequence_entropy_rb_estimate,
     sequence_KL_estimate,
@@ -45,6 +48,11 @@ INFORMATION_GAIN_COLUMNS = {
     "IG_seq": ("H_seq", "H_seq_se", "IG_seq_se"),
     "IG_seq_rb": ("H_seq_rb", "H_seq_rb_se", "IG_seq_rb_se"),
 }
+
+# The split of RB's variance gain (`entropy_metrics.rb_decomposition_terms`), bits^2: one column
+# and one draws metric each, with a `_se` column. On the `all` row only, and not traced for
+# convergence: they explain the estimators rather than estimate anything themselves.
+RB_DECOMPOSITION_METRICS = ("H_rb_noise", "H_rb_cross", "KL_rb_noise", "KL_rb_cross")
 
 
 def with_information_gain(records: pd.DataFrame) -> pd.DataFrame:
@@ -164,6 +172,10 @@ def build_KL_inputs(
             "logp_full": -full_sampled.surprisal,
             "logp_comp": aligned["comp"].sum(dim=1),
             "step_KL": step_KL,
+            # Per-step naive term, for `rb_decomposition_terms`, and the lengths of the draws it
+            # is over (`full`'s), for `step_terms_table`.
+            "step_logratio": aligned["full"] - aligned["comp"],
+            "lengths": full_sampled.lengths,
         }
     }
     for span in span_masks:
@@ -195,7 +207,8 @@ def sampled_config_metrics(
     categories: Optional[list[str]] = None,
     full_categories: Optional[list[str]] = None,
     nested: bool = True,
-) -> tuple[list[dict], list[pd.DataFrame], list[pd.DataFrame]]:
+    save_step_terms: bool = False,
+) -> tuple[list[dict], list[pd.DataFrame], list[pd.DataFrame], list[pd.DataFrame]]:
     """
     Every sampled-regime number for one (task, config), from tensors its passes already
     produced. No model: this is the estimator half of `sampled_run.process_task_sampled`.
@@ -212,9 +225,12 @@ def sampled_config_metrics(
         categories: one action category per draw, or None when not categorizing
         full_categories: `full`'s categories, for `KL_cat`; None for `full` itself
         nested: nested (True) or disjoint (False) convergence samples, see `convergence_table`
+        save_step_terms: also return the per-step terms of the `all` span (`step_terms_table`): s_t
+        and k_t of the naive and RB estimators and the split of RB's variance gain
     outputs:
-        `(rows, convergence_frames, draws_frames)`: one row per span (`all` first), the
-        convergence trace of every metric per span, and the per-draw terms of every span.
+        `(rows, convergence_frames, draws_frames, step_frames)`: one row per span (`all` first),
+        the convergence trace of every metric per span, the per-draw terms of every span, and
+        with `save_step_terms` the per-(draw, step) split of the `all` span (else empty).
 
     Per span, the estimators are `H_seq`/`H_seq_rb` from the config's own draws and, given
     `KL_inputs_by_span`, `KL_seq`/`KL_seq_rb` from `full`'s draws. `all` reproduces the unsplit
@@ -237,7 +253,7 @@ def sampled_config_metrics(
     def KL_field(est: Optional[SequenceKLEstimate], field: str) -> float:
         return getattr(est, field) if est is not None else float("nan")
 
-    rows_out, convergence_frames, draws_frames = [], [], []
+    rows_out, convergence_frames, draws_frames, step_frames = [], [], [], []
     for span in ("all", *span_masks):
         mask = span_masks.get(span)
         estimate = sequence_entropy_estimate(sampled, mask)
@@ -260,6 +276,33 @@ def sampled_config_metrics(
                 metric_terms["KL_seq_rb"] = KL_rb_terms(KL_inputs["step_KL"])
 
         span_ids = {**ids, **({"span": span} if with_span else {})}
+
+        # The split of RB's variance gain, on whole draws only: a span mask can depend on later
+        # tokens, which breaks the split (see `rb_decomposition_terms`). Per step it is
+        # (step_naive, step_rb, lengths) of the draws it is over: the config's own for H,
+        # `full`'s for KL.
+        decomposition_inputs: dict[str, tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}
+        if span == "all":
+            if sampled.step_logp is not None and sampled.step_entropy is not None:
+                decomposition_inputs["H"] = (-sampled.step_logp, sampled.step_entropy, sampled.lengths)
+            if KL_inputs is not None and KL_inputs["step_KL"] is not None:
+                decomposition_inputs["KL"] = (KL_inputs["step_logratio"], KL_inputs["step_KL"], KL_inputs["lengths"])
+        decomposition_terms: dict[str, torch.Tensor] = {}
+        for prefix, (step_naive, step_rb, lengths) in decomposition_inputs.items():
+            noise, cross = rb_decomposition_steps(step_naive, step_rb)
+            decomposition_terms[f"{prefix}_rb_noise"] = noise.sum(dim=1)
+            decomposition_terms[f"{prefix}_rb_cross"] = cross.sum(dim=1)
+            if save_step_terms:
+                # s_t and k_t in bits, m_t^2 and m_t * F_t in bits^2: `<draws metric>_step`, each
+                # summing over a draw's steps to that draw's term of the draws metric.
+                per_step = {
+                    f"{prefix}_seq_step": step_naive / LOG2, f"{prefix}_seq_rb_step": step_rb / LOG2,
+                    f"{prefix}_rb_noise_step": noise, f"{prefix}_rb_cross_step": cross,
+                }
+                step_frames.extend(
+                    step_terms_table(steps, lengths, {**span_ids, "metric": name}) for name, steps in per_step.items()
+                )
+
         for name, terms in metric_terms.items():
             table = convergence_table2(terms, terms.numel(), grid, nested)
             if not table.empty:
@@ -269,6 +312,9 @@ def sampled_config_metrics(
         # Every span's terms, so an MC-sharded agent run can pool reasoning/action too
         # (`combine_mc_shards`); a QA run has only `all` and no `span` column.
         draws_frames.extend(draws_table(terms, {**span_ids, "metric": name}) for name, terms in metric_terms.items())
+        draws_frames.extend(
+            draws_table(terms, {**span_ids, "metric": name}) for name, terms in decomposition_terms.items()
+        )
 
         row = {
             # Agent runs only: a QA run has no spans.
@@ -294,6 +340,10 @@ def sampled_config_metrics(
             "gold": gold,
             "predicted_answer": predicted_answer,
         }
+        for name in RB_DECOMPOSITION_METRICS:
+            pooled = mean_estimate(decomposition_terms[name]) if name in decomposition_terms else None
+            row[name] = pooled.value if pooled is not None else float("nan")
+            row[f"{name}_se"] = pooled.se if pooled is not None else float("nan")
         if categories is not None:
             # Category is a whole-tool-call quantity: only the unsplit `all` row
             # carries it, matching the docstring's "not a token span" note above.
@@ -303,4 +353,4 @@ def sampled_config_metrics(
                 KL_cat_estimate.KL if span == "all" and KL_cat_estimate is not None else float("nan")
             )
         rows_out.append(row)
-    return rows_out, convergence_frames, draws_frames
+    return rows_out, convergence_frames, draws_frames, step_frames

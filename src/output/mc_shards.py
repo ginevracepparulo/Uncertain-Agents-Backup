@@ -17,7 +17,7 @@ import torch
 from calibration import sequence_confidence
 from convergence import CONVERGENCE_COLUMNS, convergence_table2, default_convergence_grid
 from entropy_metrics import SequenceEntropyEstimate, mean_estimate
-from sampled_metrics import with_information_gain
+from sampled_metrics import RB_DECOMPOSITION_METRICS, with_information_gain
 
 logger = logging.getLogger(__name__)
 
@@ -53,8 +53,8 @@ def combine_mc_shards(
     Collapse the MC sub-batches of every task into one row per (task, config), as if all draws
     had been taken in one run. The draws are i.i.d. across sub-batches (independent seeds, see
     `mc_shard_seed`), so the pooled estimate is just the per-draw terms stacked: each sample-mean
-    column (`H_seq`, `H_seq_rb`, `KL_seq`, `KL_seq_rb`) and its standard error is recomputed from
-    `draws_dir`, `varentropy_seq` from the stacked `H_seq` terms, `mean_length` as the draw-weighted
+    column (`H_seq`, `H_seq_rb`, `KL_seq`, `KL_seq_rb`, and the `RB_DECOMPOSITION_METRICS`) and its
+    standard error is recomputed from `draws_dir`, `varentropy_seq` from the stacked `H_seq` terms, `mean_length` as the draw-weighted
     mean of the sub-batches', and `confidence` from those two. The greedy answer is deterministic,
     so it is the same in every sub-batch. The convergence trace is rebuilt from the stacked pool,
     sub-batch 0 first. Rows without an `mc_shard` (tasks that were not split) pass through.
@@ -113,6 +113,7 @@ def combine_mc_shards(
         for metric, (value_column, se_column) in {
             "H_seq": ("H_seq", "H_seq_se"), "H_seq_rb": ("H_seq_rb", "H_seq_rb_se"),
             "KL_seq": ("KL_seq", "KL_seq_se"), "KL_seq_rb": ("KL_seq_rb", "KL_seq_rb_se"),
+            **{name: (name, f"{name}_se") for name in RB_DECOMPOSITION_METRICS},
         }.items():
             if metric not in terms:
                 continue
@@ -133,6 +134,8 @@ def combine_mc_shards(
             **({"span": span} if with_span else {}),
         }
         for metric, x in terms.items():
+            if metric in RB_DECOMPOSITION_METRICS:  # not traced, as in `sampled_config_metrics`
+                continue
             if n_trials > 1:
                 table = convergence_table2(x, trial_size, grid, is_mc_nested, n_trials=x.numel() // trial_size)
             else:

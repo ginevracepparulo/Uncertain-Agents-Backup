@@ -157,6 +157,8 @@ class SamplingSpec:
     mc_shard: Optional[int] = None
     n_trials: int = 1
     mc_trial: int = 0
+    save_step_terms: bool = False  # write draws/steps/task_<id>.parquet (`convergence.step_terms_table`)
+    save_sampled_answers: bool = False  # write sampled_answers.csv (`sampled_run.sampled_answers_frame`)
 
     @property
     def sharded(self) -> bool:
@@ -299,6 +301,7 @@ class RunSpec:
                 pool_draws, tuple(grid), f["is_mc_nested"], f["compute_sequence_KL"], f["mc_batch_size"],
                 f["mc_score_batch_size"], f["mc_auto_batch"], f["mc_memory_margin"], f["mc_memory_reserve_gib"],
                 n_mc_shards, f["mc_shard"] if n_mc_shards > 1 else None, n_trials, f["mc_trial"],
+                f["save_step_terms"], f["save_sampled_answers"],
             )
 
         # The directory name carries the regime and eviction mode, unless the given path already does.

@@ -922,6 +922,102 @@ def plot_convergence_se_comparison(
                  style=style)
 
 
+STEP_VARIANCE_DIR = "step_SE"
+STEP_VARIANCE_STEM = "step_variance"
+STEP_VARIANCE_METRICS = {"H": "H_seq", "KL": "KL_seq"}
+
+# Fields: `{metric}`, `{N}`, `{n_tasks}` and `{se}` (which SE) in `title`.
+STEP_VARIANCE_LABELS = {
+    "xlabel": "step t",
+    "estimate_title": "estimate up to t",
+    "estimate_ylabel": "mean ± SE (bits)",
+    "se_title": "its SE",
+    "se_ylabel": "median SE (bits)",
+    "c_title": "c_t (RB gain)",
+    "c_ylabel": "bits²",
+    "title": "{metric} per step, N={N} ({se}, {n_tasks} tasks)",
+    "se": "analytic SE",
+}
+
+# (title key, ylabel key, quantities as (quantity, CONVERGENCE_ESTIMATORS index), value column
+# kind, log y) of each panel. Kind "estimate" draws the estimate with a band of its SE of the
+# mean over tasks, kind "se" the median over tasks of each task's own SE.
+STEP_VARIANCE_PANELS = (
+    ("estimate_title", "estimate_ylabel", (("naive", 0), ("rb", 1)), "estimate", False),
+    ("se_title", "se_ylabel", (("naive", 0), ("rb", 1)), "se", True),
+    ("c_title", "c_ylabel", (("c", 0),), "estimate", False),
+)
+# About how many error bars an RB curve gets per panel (one every len(steps) // this steps).
+STEP_ERRORBARS = 25
+
+
+def plot_step_variance(
+    summary: pd.DataFrame, output_dir: Path, estimate_column: str = "estimate", se_column: str = "se",
+    labels: Optional[dict[str, str]] = None, *, style: FigureStyle,
+) -> None:
+    """
+    The convergence trace at every step (`convergence.step_variance_table`, summarised over tasks
+    by `write_step_variance_outputs`), one figure per (metric, N) under
+    `step_SE/step_variance_<H|KL>_N<N>`, three panels against the step t:
+
+    - the naive and RB sequence estimates truncated at t, mean over tasks ± the SE of that mean;
+      at the last step they are the `<metric>_seq` and `<metric>_seq_rb` estimates.
+    - their standard errors, the median over tasks of each task's `se_column`: where the RB curve
+      is below the naive one, the RB estimator up to t is the more precise one. Log y.
+    - c_t = E[m_t^2 + 2 m_t F_t], RB's variance gain from token t's luck, mean ± SE; its sum over t
+      is Var(naive) - Var(R) of one draw, and below the zero line the naive estimator gains.
+
+    One hue per config, naive solid and RB dashed as in the convergence figures, with the SE as a
+    band for naive and as error bars for RB (as `_plot_convergence_estimate`). `estimate_column`
+    and `se_column` pick the SE (`estimate`/`se`, `boot_estimate`/`se_boot`, `mc_estimate`/`se_mc`);
+    the SE panel reads `<se_column>_median`. `labels` overrides `STEP_VARIANCE_LABELS`.
+    """
+    if summary.empty or summary[se_column].isna().all():
+        return
+    text = _labels("plot_step_variance", STEP_VARIANCE_LABELS, labels, style=style)
+    step_dir = output_dir / STEP_VARIANCE_DIR
+    step_dir.mkdir(parents=True, exist_ok=True)
+    colors = _convergence_colors(summary["config_label"])
+    for (metric, n), rows in summary.groupby(["metric", "N"], sort=False):
+        fig, axes = plt.subplots(1, len(STEP_VARIANCE_PANELS), figsize=FIGSIZE, squeeze=False)
+        for ax, (title_key, ylabel_key, quantities, kind, log_y) in zip(axes.flat, STEP_VARIANCE_PANELS):
+            for quantity, rb_index in quantities:
+                _, linestyle, suffix = CONVERGENCE_ESTIMATORS[rb_index]
+                for config_label, curve in rows[rows["quantity"] == quantity].groupby("config_label", sort=False):
+                    curve = curve.sort_values("step")
+                    color = colors[config_label][rb_index]
+                    label = f"{config_label}{suffix}"
+                    if kind == "se":
+                        values = curve[f"{se_column}_median"]
+                        ax.plot(curve["step"], values.where(values > 0), linestyle=linestyle, color=color, label=label)
+                        continue
+                    estimate, se = curve[estimate_column], curve[se_column]
+                    if rb_index:
+                        # Error bars rather than a second band, as in `_plot_convergence_estimate`; on
+                        # every STEP_ERRORBARS-th step only, so hundreds of steps stay readable.
+                        ax.errorbar(
+                            curve["step"], estimate, yerr=se, linestyle=linestyle, color=color, capsize=3,
+                            errorevery=max(1, len(curve) // STEP_ERRORBARS), label=label,
+                        )
+                        continue
+                    ax.plot(curve["step"], estimate, linestyle=linestyle, color=color, label=label)
+                    ax.fill_between(curve["step"], estimate - se, estimate + se, facecolor=color, alpha=0.18, linewidth=0)
+            if quantities[0][0] == "c":
+                ax.axhline(0, color="black", linewidth=0.5)
+            if log_y:
+                ax.set_yscale("log")
+            ax.set_xlabel(text["xlabel"])
+            ax.set_ylabel(text[ylabel_key])
+            ax.set_title(text[title_key])
+        title = _fill(
+            text["title"], metric=STEP_VARIANCE_METRICS.get(metric, metric), N=n, se=text["se"],
+            n_tasks=int(rows["n_tasks"].max()),
+        )
+        _finish_metric_figure(
+            fig, axes, len(STEP_VARIANCE_PANELS), title, step_dir, f"{STEP_VARIANCE_STEM}_{metric}_N{n}", style=style,
+        )
+
+
 # Fields: `{n_tasks}` in `suptitle`; `{title}` and `{n_tasks}` in `standalone_title`, the title of
 # each panel's own file. The ylabel defaults are the caller's `delta_ylabel`/`KL_ylabel`.
 DISTORTION_TRACES_LABELS = {

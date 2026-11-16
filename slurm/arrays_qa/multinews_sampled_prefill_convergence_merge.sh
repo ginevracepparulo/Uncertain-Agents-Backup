@@ -3,7 +3,9 @@
 #SBATCH -J multi_news_sampled_prefill_conv_merge
 #SBATCH -p gpu
 #SBATCH --gpus 1
-#SBATCH -t 00:30:00
+#SBATCH --cpus-per-task 8
+#SBATCH --mem=400G
+#SBATCH -t 2-00:00:00
 #SBATCH -o logs/%x_%j.out
 #SBATCH -e logs/%x_%j.err
 #SBATCH --mail-type=END,FAIL
@@ -19,8 +21,17 @@
 # time more shards complete.
 # The first argument picks which array's results to merge (default: convergence), e.g.
 #   sbatch --dependency=afterany:<id> multinews_sampled_prefill_convergence_merge.sh convergence_mc
-# for convergence_1gpu (_array_1.sh), convergence_ratio (_array_ratio.sh), convergence_mc (_array_mc.sh),
-# convergence_mc_ratio (_array_mc_ratio.sh).
+# for convergence_1gpu (_array_1.sh), convergence_ratio (_array_ratio.sh), convergence_mc_ratio
+# (_array_mc_ratio.sh) and convergence_mc_shared_per_step (_array_mc.sh, all 200 examples, both
+# ratios per task), e.g. after its 8 arrays
+#   sbatch --dependency=afterany:<id1>:...:<id8> multinews_sampled_prefill_convergence_merge.sh convergence_mc_shared_per_step
+#
+# Time and memory: the one-example probe (merge_one.sh, 80 shard dirs, per-step terms) took
+# 10.5 min -- ~2 min pooling the shards, ~7 min aggregating (mostly the per-step SEs) -- and
+# ~146 GB at its peak. The merge pools and aggregates one example at a time, so 200 examples
+# take ~35 h at about that peak; -t 2 days leaves headroom (the partition allows 3), and 400G
+# leaves room for what grows with the example count (sampled_answers.csv: ~160 MB per example).
+# /usr/bin/time -v reports the real elapsed time and peak memory at the end of the log.
 #
 # The Monte Carlo settings are read from the shards' own config.json (the exact args each array
 # task ran with), so the merge re-traces the pool with the grid the shards used:
@@ -37,7 +48,7 @@ MODEL=unsloth/Llama-3.1-8B-Instruct
 MODELTAG=llama31_8b
 PRESS=snapkv
 DATASET=multi_news
-N_SAMPLES=20
+N_SAMPLES=200   # as the array: all 200 multi_news test examples
 
 PROJ=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp
 
@@ -45,10 +56,13 @@ ml GPU/Python/3.13.5-bare-gcc-2025b-eb        # <-- must match how you built the
 source "$PROJ/venvs/entropy/bin/activate"
 
 export HF_HOME="$PROJ/hf_cache"
-unset HF_HUB_OFFLINE HF_DATASETS_OFFLINE   # Hub stays online: datasets are streamed
+# Offline, as the array: the dataset is read from $HF_HOME (prefetch_benchmark.py), so the merge
+# sees the same 200 rows in the same order the shards did.
+export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1
 export KVPRESS_LOCAL_MODEL=1               # model + tokenizer load from $HF_HOME only
 
 cd "$PROJ/Caching"
+set -o pipefail
 
 CONV=./results/entropy_analysis/$MODELTAG/longbench/$DATASET/$PRESS/sampled_prefill/${1:-convergence}
 OUT=$CONV/merged
@@ -98,7 +112,7 @@ GRID_ARGS=()
 # same args as the array (minus --task_ids / --aggregate False / the shard flags): the dataset
 # args fix the task list (the scores come from the scorer inputs each shard stored), and the MC
 # settings rebuild the shards' grid
-python src/run_experiment.py \
+/usr/bin/time -v python src/run_experiment.py \
     --merge_from "$CONV/task_*" \
     --model "$MODEL" \
     --press_name "$PRESS" \

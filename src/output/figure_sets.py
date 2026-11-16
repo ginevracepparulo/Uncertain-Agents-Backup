@@ -6,6 +6,7 @@ Which figures a run's folder gets: the one place that decides it, for each regim
 
     sampled_figures(...)          a sampled folder (the run, a span subfolder, a by_<outcome>/)
     convergence_figures(...)      a sampled folder's Monte Carlo convergence study
+    step_variance_figures(...)    that study at every step: naive and RB estimates up to t, their SEs
     teacher_forced_figures(...)   a teacher-forced folder (the run, a span subfolder)
 
 The writers (`write_run_outputs`) compute the tables and hand them here; how each figure is drawn
@@ -42,6 +43,7 @@ from output.entropy_plots import (
     plot_reliability,
     plot_sampled_distortion,
     plot_step_traces,
+    plot_step_variance,
 )
 from output.teacher_forced_aggregate import TF_STEM_SUFFIX, TF_UNITS
 from run_dir import context_lengths
@@ -172,6 +174,24 @@ def convergence_figures(convergence: pd.DataFrame, summary: pd.DataFrame, out_di
         plot_convergence_estimate_mean(traces, source_dir, labels, style=style)
         plot_convergence_per_task(traces, source_dir, {"se_ylabel": name, "estimate_ylabel": f"estimate ± {name}"}, style=style)
         plot_convergence_se_comparison(summary, convergence, source_dir, {folder: name}, folder, column, style=style)
+
+
+def step_variance_figures(summary: pd.DataFrame, out_dir: Path, *, style: FigureStyle) -> None:
+    """
+    The per-step convergence figures (`plot_step_variance`) from `step_variance_summary.csv`
+    (`read_write_convergence`): the N-draw estimates with their analytic SE into `out_dir`, and, as
+    in `convergence_figures`, the same figures once per other SE present -- the bootstrap
+    (`boot_estimate` ± `se_boot`, disjoint traces) into `bootstrap/` and the spread across repeated
+    trials (`mc_estimate` ± `se_mc`) into `mc/`.
+    """
+    plot_step_variance(summary, out_dir, style=style)
+    sources = [
+        ("bootstrap", "boot_estimate", "se_boot", f"bootstrap SE (B={CONVERGENCE_N_BOOTSTRAP})"),
+        ("mc", "mc_estimate", "se_mc", "MC-trials SE"),
+    ]
+    for folder, estimate_column, se_column, name in sources:
+        if summary[se_column].notna().any():
+            plot_step_variance(summary, out_dir / folder, estimate_column, se_column, {"se": name}, style=style)
 
 
 def teacher_forced_figures(

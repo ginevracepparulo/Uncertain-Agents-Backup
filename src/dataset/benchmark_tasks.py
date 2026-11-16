@@ -71,6 +71,26 @@ class Task:
     raw: Optional[dict] = None
 
 
+def offline_split(repo: str, data_dir: Optional[str], split: str, local_files_only: bool = True):
+    """
+    The `split` of a Hub dataset read straight from its parquet files in the local Hub cache
+    ($HF_HOME/hub, filled by `prefetch_benchmark.py`), for offline runs. Not
+    `load_dataset(repo, data_dir=...)`: offline, `datasets` looks its cache up under another
+    config name than the one it stored it under, and fails. Same files as the streamed split,
+    so the same rows in the same order. `local_files_only=False` downloads them first.
+    """
+    from datasets import load_dataset
+    from huggingface_hub import snapshot_download
+
+    prefix = f"{data_dir}/" if data_dir else ""
+    root = Path(snapshot_download(
+        repo, repo_type="dataset", allow_patterns=f"{prefix}*{split}*.parquet", local_files_only=local_files_only,
+    ))
+    files = sorted(str(f) for f in (root / prefix).rglob(f"*{split}*.parquet"))
+    assert files, f"no {split} parquet files for {repo} {data_dir} in the local Hub cache; run prefetch_benchmark.py online first"
+    return load_dataset("parquet", data_files={split: files}, split=split)
+
+
 def load_tasks(
     dataset: Optional[str],
     data_dir: Optional[str],
@@ -87,7 +107,14 @@ def load_tasks(
         - a mini-swe-agent trajectory (`trajectory_path`), which yields one task 
         per agent turn, see `create_agentic_tasks`.
     
-    Benchmark datasets are streamed so only `n_samples` examples are downloaded. 
+    Benchmark datasets are streamed so only `n_samples` examples are downloaded -- unless
+    Hugging Face offline mode is on (`HF_HUB_OFFLINE=1` or `HF_DATASETS_OFFLINE=1`), in which
+    case the split's parquet files are read from the local Hub cache under $HF_HOME
+    (`offline_split`) and the Hub is never contacted. Streaming costs ~15 Hub API calls per load, so hundreds of array tasks
+    starting together hit the Hub's rate limit (429); fill the cache once beforehand with
+    `python src/dataset/prefetch_benchmark.py <dataset> <data_dir> [split]` (online), then run
+    the array offline. Both read the same parquet in the same order, so task i is the same
+    example either way.
     Every registered benchmark's HF push uses "context"/"question" for these two 
     fields; the gold-answer column varies and is resolved via `ANSWER_FIELD_REGISTRY`.
     
@@ -106,9 +133,13 @@ def load_tasks(
         answer_field = "answer"
     else:
         from datasets import load_dataset
+        from huggingface_hub import is_offline_mode
 
         assert dataset in DATASET_REGISTRY, f"'{dataset}' not in DATASET_REGISTRY: {list(DATASET_REGISTRY)}"
-        ds = load_dataset(DATASET_REGISTRY[dataset], data_dir=data_dir, split=dataset_split, streaming=True)
+        if is_offline_mode():
+            ds = offline_split(DATASET_REGISTRY[dataset], data_dir, dataset_split)
+        else:
+            ds = load_dataset(DATASET_REGISTRY[dataset], data_dir=data_dir, split=dataset_split, streaming=True)
         rows = list(itertools.islice(ds, n_samples))
         answer_field = ANSWER_FIELD_REGISTRY.get(dataset)
 

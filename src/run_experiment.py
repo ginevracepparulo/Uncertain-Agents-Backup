@@ -225,6 +225,8 @@ def main(
     convergence_grid: Optional[str] = None,
     is_mc_nested: bool = True,
     compute_sequence_KL: bool = True,
+    save_step_terms: bool = False,
+    save_sampled_answers: bool = False,
     category_model: Optional[str] = None,
     category_taxonomy_path: Optional[str] = None,
     category_cache_path: Optional[str] = None,
@@ -255,7 +257,15 @@ def main(
     `ece_metric` is the fallback primary metric for local/ad-hoc data; `compute_bertscore=
     False` skips loogle's roberta-large download. `compute_sequence_KL` (sampled regime only)
     adds one extra scoring pass per compressed ratio to estimate KL(p_full || p_comp);
-    setting it False restores the pre-KL runtime exactly.
+    setting it False restores the pre-KL runtime exactly. `save_step_terms` (sampled regime only)
+    also writes `draws/steps/task_<id>.parquet`: at every step of every draw, the naive and RB
+    per-step terms s_t and k_t (`H_seq_step`, `H_seq_rb_step`, `KL_seq_step`, `KL_seq_rb_step`)
+    and the split of RB's variance gain (`H_rb_noise_step`, `H_rb_cross_step`, `KL_rb_noise_step`,
+    `KL_rb_cross_step`), one row per (config, metric, draw, step) -- 8 x N x length rows per
+    config, so off by default. `save_sampled_answers` (sampled regime only) also writes
+    `sampled_answers.csv`: the decoded text of every sampled draw, one row per (task, config,
+    draw) with its length in tokens -- draw i is the draw behind draw i of `draws/` (the `KL_*`
+    terms are `full`'s draws). Greedy `predicted_answer` stays in records.csv either way.
 
     `mc_batch_size` caps how many of the `n_mc_samples` draws share a forward pass (default:
     all of them). Peak GPU memory in the sampled regime scales with batch x context, so this
@@ -299,9 +309,10 @@ def main(
     largest block: the grid (given, or by default 2, 4, ..., the largest power of two <=
     `n_mc_samples`) is fixed first, and the pool size N_pool = sum of the grid then *replaces*
     `n_mc_samples` -- by default 2 + 4 + ... + N_max = 2 N_max - 2, e.g. 126 draws for 64. Each N
-    gets its own disjoint block of the pool, in grid order, so the points are independent. For example, "[16, 32, 64]" draws 112: N=16 from draws
-    0..15, N=32 from 16..47, N=64 from 48..111. With MC shards, N_pool is split across them by
-    `mc_shard_sizes`, and the merge run needs the same `is_mc_nested`/`convergence_grid`/`n_mc_samples`.
+    gets its own disjoint block of the pool, in grid order, so the points are independent. For example, 
+    "[16, 32, 64]" draws 112: N=16 from draws 0..15, N=32 from 16..47, N=64 from 48..111. With MC shards,
+    N_pool is split across them by `mc_shard_sizes`, and the merge run needs the same 
+    `is_mc_nested`/`convergence_grid`/`n_mc_samples`.
 
     `n_mc_trials` T (disjoint only) repeats the whole N_pool draw T times with independent seeds,
     so each N's estimate has T independent copies; the merge reports their spread as `se_mc`,

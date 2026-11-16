@@ -5,8 +5,8 @@
 #SBATCH --gpus=1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=120G
-#SBATCH --time=3:00:00
-#SBATCH --array=0-24
+#SBATCH --time=1:30:00
+#SBATCH --array=0-394
 #SBATCH --output=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/logs/swebench-%A_%a.out
 #SBATCH --error=/nobackup/proj/disk/large-pml-2025-storage/personal/gicepp/Caching/logs/swebench-%A_%a.err
 #SBATCH --mail-type=END,FAIL,TIME_LIMIT_80
@@ -41,8 +41,13 @@ DATASET=$PROJ/data/verified_arm64_v5
 DATASET_SPLIT=test
 
 # --- sharding ---------------------------------------------------------
+# verified_arm64_v5 has 420 instances; lite_4039128 already ran [0:25), so this array covers the
+# remaining [25:420) with --array=0-394. Set OFFSET=0 (and RUN_JOB_ID=$SLURM_ARRAY_JOB_ID via
+# --export) for a fresh run over the whole dataset.
+OFFSET=${OFFSET:-25}
 PER_TASK=1
-START=$(( SLURM_ARRAY_TASK_ID * PER_TASK ))
+SHARD=$(( SLURM_ARRAY_TASK_ID + OFFSET / PER_TASK ))
+START=$(( SHARD * PER_TASK ))
 END=$(( START + PER_TASK ))
 # ----------------------------------------------------------------------
 
@@ -51,8 +56,9 @@ END=$(( START + PER_TASK ))
 # of starting a new one. mini-extra swebench already skips instances already in that dir's
 # preds.json (redo_existing defaults to false), so only the remaining instances in this shard's
 # [$START:$END) slice get (re)computed.
-RUN_JOB_ID=${RUN_JOB_ID:-$SLURM_ARRAY_JOB_ID}
-RUN=./results/agent_runs/$MODEL_TAG/lite_${RUN_JOB_ID}/shard_${SLURM_ARRAY_TASK_ID}
+# Defaults to 4039128 so the remaining instances land next to the first 25 (shard_25..shard_419).
+RUN_JOB_ID=${RUN_JOB_ID:-4039128}
+RUN=./results/agent_runs/$MODEL_TAG/verified_${RUN_JOB_ID}/shard_${SHARD}
 mkdir -p "$RUN"
 # So a future submission can resume this one without you having to remember/look up the job
 # id: sbatch --export=RUN_JOB_ID=$(cat results/agent_runs/$MODEL_TAG/.last_run_job_id) agent_run.sh
@@ -63,7 +69,7 @@ echo "$RUN_JOB_ID" > "./results/agent_runs/$MODEL_TAG/.last_run_job_id"
 # fresh RUN dir.
 python src/output/truncate_stale_log.py "$RUN"
 
-echo "task $SLURM_ARRAY_TASK_ID -> instances [$START:$END] on $(hostname)"
+echo "task $SLURM_ARRAY_TASK_ID (shard $SHARD) -> instances [$START:$END] on $(hostname)"
 nvidia-smi --query-gpu=memory.used --format=csv
 
 mini-extra swebench \

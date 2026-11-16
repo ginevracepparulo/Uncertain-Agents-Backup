@@ -13,7 +13,10 @@ The store is what a run accumulates task by task and everything else is rebuilt 
                            position) (teacher-forced); a config is `config_label` + `ratio`
     convergence.csv        per-task convergence traces (sampled)
     categories.csv         per-draw action categories (sampled, agentic, with a classifier)
+    sampled_answers.csv    the decoded text of every sampled draw (sampled, with --save_sampled_answers)
     draws/task_<id>.parquet  per-draw terms of every metric (sampled)
+    draws/steps/task_<id>.parquet  per-(draw, step) naive and RB terms s_t, k_t and the split of
+                           RB's variance gain (sampled, with --save_step_terms)
     scorer_inputs.jsonl    each task's dataset row (`Task.raw`), what its benchmark scorer reads
 
 Every file is append-only and per task, so a killed job keeps every finished task and a
@@ -28,7 +31,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 import pandas as pd
 
@@ -42,7 +45,9 @@ CONFIG = "config.json"
 RECORDS = "records.csv"
 CONVERGENCE = "convergence.csv"
 CATEGORIES = "categories.csv"
+SAMPLED_ANSWERS = "sampled_answers.csv"
 DRAWS = "draws"
+STEP_TERMS = f"{DRAWS}/steps"
 SCORER_INPUTS = "scorer_inputs.jsonl"
 
 
@@ -85,13 +90,42 @@ def read_csv(path: Path) -> pd.DataFrame:
     if not path.exists():
         return pd.DataFrame()
     return pd.read_csv(
-        path, dtype={"task_id": str, "predicted_answer": str, "gold": str}, keep_default_na=False, na_values=[""]
+        path, dtype={"task_id": str, "predicted_answer": str, "gold": str, "answer": str}, keep_default_na=False, na_values=[""]
     )
 
 
 def append_csv(frame: pd.DataFrame, path: Path) -> None:
     if frame is not None and not frame.empty:
         frame.to_csv(path, mode="a", header=not path.exists(), index=False)
+
+
+def read_task_parquets(directory: Path) -> pd.DataFrame:
+    """Every `task_<id>.parquet` directly in `directory`, stacked; empty if there are none."""
+    files = sorted(directory.glob("task_*.parquet"))
+    if not files:
+        return pd.DataFrame()
+    return pd.concat([pd.read_parquet(f) for f in files], ignore_index=True).astype({"task_id": str})
+
+
+def stack_task_parquets(sources: list[Path], target: Path, keys: list[str]) -> None:
+    """
+    Merge the `task_<id>.parquet` files of the shard directories `sources` into `target`, one
+    file per task: copied when a single shard has it, else concatenated with the rows repeated
+    under (`task_id`, *`keys`) collapsed to the last shard's and sorted by `keys`.
+    """
+    by_name: dict[str, list[Path]] = {}
+    for directory in sources:
+        for src in sorted(directory.glob("task_*.parquet")):
+            by_name.setdefault(src.name, []).append(src)
+    if by_name:
+        target.mkdir(parents=True, exist_ok=True)
+    for name, files in by_name.items():
+        if len(files) == 1:
+            shutil.copy2(files[0], target / name)
+            continue
+        frame = pd.concat([pd.read_parquet(src) for src in files], ignore_index=True)
+        frame = frame.drop_duplicates(subset=["task_id", *keys], keep="last")
+        frame.sort_values(keys).to_parquet(target / name, index=False)
 
 
 def last_write_wins(frame: pd.DataFrame, keys: list[str], name: str) -> pd.DataFrame:
@@ -174,7 +208,9 @@ class RunDir:
         *,
         convergence: Optional[pd.DataFrame] = None,
         draws: Optional[pd.DataFrame] = None,
+        step_terms: Optional[pd.DataFrame] = None,
         categories: Optional[pd.DataFrame] = None,
+        sampled_answers: Optional[pd.DataFrame] = None,
         scorer_inputs: Optional[dict] = None,
     ) -> None:
         """
@@ -184,11 +220,13 @@ class RunDir:
         """
         task_id = str(task_id)
         self.check_spans(records, f"task {task_id}'s records")
-        if draws is not None and not draws.empty:
-            # One file per task, replaced by a re-run.
-            (self.path / DRAWS).mkdir(exist_ok=True)
-            draws.astype({"task_id": str}).to_parquet(self.path / DRAWS / f"task_{task_id}.parquet", index=False)
+        for subdir, frame in ((DRAWS, draws), (STEP_TERMS, step_terms)):
+            if frame is not None and not frame.empty:
+                # One file per task, replaced by a re-run.
+                (self.path / subdir).mkdir(parents=True, exist_ok=True)
+                frame.astype({"task_id": str}).to_parquet(self.path / subdir / f"task_{task_id}.parquet", index=False)
         append_csv(categories, self.path / CATEGORIES)
+        append_csv(sampled_answers, self.path / SAMPLED_ANSWERS)
         append_csv(convergence, self.path / CONVERGENCE)
         if scorer_inputs is not None:
             with open(self.path / SCORER_INPUTS, "a") as f:
@@ -240,11 +278,29 @@ class RunDir:
         frame = read_csv(self.path / CATEGORIES)
         return last_write_wins(frame, ["task_id", "config_label", "draw"], CATEGORIES)
 
+    def sampled_answers(self) -> pd.DataFrame:
+        """The decoded text of every sampled draw, one row per (task, config, draw); empty unless the
+        run was made with --save_sampled_answers."""
+        frame = read_csv(self.path / SAMPLED_ANSWERS)
+        return last_write_wins(frame, ["task_id", "config_label", "draw"], SAMPLED_ANSWERS)
+
     def draws(self) -> pd.DataFrame:
-        files = sorted((self.path / DRAWS).glob("task_*.parquet"))
-        if not files:
-            return pd.DataFrame()
-        return pd.concat([pd.read_parquet(f) for f in files], ignore_index=True).astype({"task_id": str})
+        return read_task_parquets(self.path / DRAWS)
+
+    def step_terms(self) -> pd.DataFrame:
+        """The per-(draw, step) split of RB's variance gain (`convergence.step_terms_table`); empty
+        unless the run was made with --save_step_terms."""
+        return read_task_parquets(self.path / STEP_TERMS)
+
+    def has_step_terms(self) -> bool:
+        return any((self.path / STEP_TERMS).glob("task_*.parquet"))
+
+    def step_terms_by_task(self, columns: Optional[list[str]] = None) -> Iterator[pd.DataFrame]:
+        """`step_terms` one task's file at a time, only `columns` when given: a run's per-step terms
+        can be billions of rows (one per draw, step and metric), far more than fit in memory at once."""
+        for path in sorted((self.path / STEP_TERMS).glob("task_*.parquet")):
+            frame = pd.read_parquet(path, columns=columns)
+            yield frame.astype({"task_id": str}) if "task_id" in frame.columns else frame
 
     def scorer_inputs(self) -> dict[str, dict]:
         """Each task's scorer inputs (its `Task.raw`), last write winning, lists kept as lists."""
@@ -274,8 +330,8 @@ class RunDir:
     ) -> None:
         """
         Combine the stores of shard runs into this one, replacing what it held: `records.csv`,
-        `convergence.csv`, `categories.csv` and `scorer_inputs.jsonl` are concatenated and the
-        draws stacked. The files are rewritten, not appended to, so merging again after more
+        `convergence.csv`, `categories.csv`, `sampled_answers.csv` and `scorer_inputs.jsonl` are concatenated and the
+        draws (and their per-step terms) stacked. The files are rewritten, not appended to, so merging again after more
         shards finish is safe. Shards that never wrote records (crashed or still running) are
         skipped with a warning.
 
@@ -310,6 +366,11 @@ class RunDir:
         records = last_write_wins(records, self.record_keys(records), f"merged {RECORDS}")
         convergence = stack([read_csv(s.path / CONVERGENCE) for s in done])
         categories = stack([read_csv(s.path / CATEGORIES) for s in done])
+        # MC shards number their draws globally; a (task, config, draw) seen twice is a repeated
+        # `full` from a ratio split, as for the draws below.
+        sampled_answers = stack([read_csv(s.path / SAMPLED_ANSWERS) for s in done])
+        if not sampled_answers.empty:
+            sampled_answers = sampled_answers.drop_duplicates(["task_id", "config_label", "draw"], keep="last")
         scorer_inputs: dict[str, dict] = {}
         for s in done:
             scorer_inputs.update(s.scorer_inputs())
@@ -317,29 +378,23 @@ class RunDir:
         # Draws are one file per task in every shard, so ratio and MC shards of one task collide
         # on the name: stack them instead of copying. MC shards number their draws globally, so a
         # (config, metric, draw) seen twice is a repeated `full` from a ratio split. Agent turns
-        # carry one copy of every draw per span; those are not repeats.
+        # carry one copy of every draw per span; those are not repeats. The per-step terms are
+        # stacked the same way, a (draw, step) of a repeated `full` being a repeat too.
         draws_dir = self.path / DRAWS
         if draws_dir.exists():
-            shutil.rmtree(draws_dir)
-        by_name: dict[str, list[Path]] = {}
-        for s in done:
-            for src in sorted((s.path / DRAWS).glob("task_*.parquet")):
-                by_name.setdefault(src.name, []).append(src)
-        if by_name:
-            draws_dir.mkdir()
+            shutil.rmtree(draws_dir)  # takes draws/steps with it
         span = ["span"] if self.agentic else []
-        for name, sources in by_name.items():
-            if len(sources) == 1:
-                shutil.copy2(sources[0], draws_dir / name)
-                continue
-            draws = pd.concat([pd.read_parquet(src) for src in sources], ignore_index=True)
-            draws = draws.drop_duplicates(subset=["task_id", "config_label", *span, "metric", "draw"], keep="last")
-            draws.sort_values(["config_label", *span, "metric", "draw"]).to_parquet(draws_dir / name, index=False)
+        stack_task_parquets([s.path / DRAWS for s in done], draws_dir, ["config_label", *span, "metric", "draw"])
+        stack_task_parquets(
+            [s.path / STEP_TERMS for s in done], self.path / STEP_TERMS, ["config_label", *span, "metric", "draw", "step"]
+        )
 
         if "mc_shard" in records.columns:
             records, convergence = combine_mc_shards(records, convergence, draws_dir, grid, is_mc_nested, n_trials)
 
-        for name, frame in ((RECORDS, records), (CONVERGENCE, convergence), (CATEGORIES, categories)):
+        for name, frame in (
+            (RECORDS, records), (CONVERGENCE, convergence), (CATEGORIES, categories), (SAMPLED_ANSWERS, sampled_answers),
+        ):
             path = self.path / name
             if path.exists():
                 path.unlink()
