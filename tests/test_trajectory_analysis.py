@@ -282,10 +282,10 @@ def test_settings_json_holds_the_merged_settings_without_entropy_only_args(tmp_p
 
 
 def test_the_step_limit_rule_counts_model_calls_before_the_branch_not_turns(tmp_path):
-    # k = 5 usable turns, but 7 model calls before the branch: the recording had 30 - 7 = 23 left
-    make_task(tmp_path, [branch(5, 0.0, prefix_retries=2)])
+    # k = 7 model calls before the branch, only 5 of them turns: the recording had 30 - 7 = 23 left
+    make_task(tmp_path, [branch(7, 0.0, prefix_retries=2)])
     analyse_slice(tmp_path)
-    make_task(tmp_path, [branch(5, 0.0, prefix_retries=2, step_limit=25)], task="repo__repo-2")
+    make_task(tmp_path, [branch(7, 0.0, prefix_retries=2, step_limit=25)], task="repo__repo-2")
     with pytest.raises(SettingsMismatch, match=r"step_limit 25.*gives 23"):
         analyse_slice(tmp_path)
 
@@ -657,3 +657,67 @@ def test_end_follows_the_exit_action_in_the_heatmaps(tmp_path):
     counts = three[three["count"] > 0].set_index(["previous", "next"])["count"].to_dict()
     assert counts == {("<START> -> ls -> ls", "exit_limit"): 1, ("ls -> ls -> exit_limit", "<END>"): 1,
                       ("<START> -> cat -> exit_format", "<END>"): 1}
+
+
+def episode_csv(out_dir, k, config, figure=7):
+    name = "fig07_actions_per_episode_call" if figure == 7 else "fig18_actions_per_episode_call_normalised"
+    return branch_point_dir(out_dir, k) / f"{name}_{config}.csv"
+
+
+def branch_point_dir(out_dir, k):
+    return out_dir / "first_word" / "by_branch_point" / f"k{k:03d}"
+
+
+def test_per_branch_point_figures_put_the_replayed_turns_before_k(tmp_path):
+    make_task(tmp_path, [
+        branch(2, 0.0, calls=[turn("cat a"), submit()], prefix_commands=["ls", "grep y"]),
+        branch(2, 0.25, calls=[turn("grep x"), turn("ls")], exit_status="LimitsExceeded", prefix_commands=["ls", "grep y"]),
+        branch(0, 0.0, calls=[turn("ls"), submit()]),
+    ])
+    out_dir = analyse_labelled(tmp_path)
+    fig7 = pd.read_csv(branch_point_dir(out_dir, 2) / "fig07_actions_per_episode_call_full.csv")
+    assert list(zip(fig7["episode_call"], fig7["action"], fig7["count"])) == [
+        (0, "ls", 1), (1, "grep", 1), (2, "cat", 1), (3, "echo", 1),
+    ]
+    compressed = pd.read_csv(branch_point_dir(out_dir, 2) / "fig07_actions_per_episode_call_compressed@0.25.csv")
+    assert list(zip(compressed["episode_call"], compressed["action"])) == [
+        (0, "ls"), (1, "grep"), (2, "grep"), (3, "ls"), (4, "exit_limit"),
+    ]
+    k0 = pd.read_csv(branch_point_dir(out_dir, 0) / "fig07_actions_per_episode_call_full.csv")
+    assert list(zip(k0["episode_call"], k0["action"])) == [(0, "ls"), (1, "echo")]
+    for k, config in ((2, "full"), (2, "compressed@0.25"), (0, "full")):
+        assert (branch_point_dir(out_dir, k) / f"fig07_actions_per_episode_call_{config}.png").exists()
+        assert (branch_point_dir(out_dir, k) / f"fig18_actions_per_episode_call_normalised_{config}.png").exists()
+    assert not (branch_point_dir(out_dir, 0) / "fig07_actions_per_episode_call_compressed@0.25.csv").exists()
+    # the pooled Fig 7 still counts turns from k
+    pooled = pd.read_csv(out_dir / "first_word" / "fig07_actions_per_turn_full.csv")
+    assert set(pooled["turn"]) == {0, 1}
+
+
+def test_per_branch_point_fig18_counts_every_trajectory_as_running_before_k(tmp_path):
+    make_task(tmp_path, [branch(1, 0.0, calls=[turn("cat a"), submit()], prefix_commands=["cat b"])], task="repo__repo-1")
+    make_task(tmp_path, [branch(1, 0.0, calls=[submit()], prefix_commands=["cat b"])], task="repo__repo-2")
+    fig18 = pd.read_csv(branch_point_dir(analyse_labelled(tmp_path), 1) / "fig18_actions_per_episode_call_normalised_full.csv")
+    running = dict(zip(zip(fig18["episode_call"], fig18["action"]), fig18["n_running"]))
+    assert running[(0, "cat")] == 2  # both tasks' trajectories ran the replayed turn
+    assert running[(2, "echo")] == 1  # only the longer one is still running at episode turn 2
+
+
+def test_a_replayed_vocabulary_label_is_kept_even_if_no_rollout_took_it(tmp_path):
+    make_task(tmp_path, [branch(1, 0.0, calls=[turn("cat a.py"), submit()], prefix_commands=["pip install x"])])
+    out_dir = analyse(tmp_path, "test_model", "snapkv", "sampled_prefill", [RuleBasedLabeller()])
+    fig7 = pd.read_csv(out_dir / "rule_based" / "by_branch_point" / "k001" / "fig07_actions_per_episode_call_full.csv")
+    assert list(zip(fig7["episode_call"], fig7["action"])) == [(0, "install"), (1, "view_file"), (2, "submit")]
+
+
+def test_format_errors_are_episode_calls_so_every_rollout_branches_at_k(tmp_path):
+    # k = 3 calls: one rejected reply, then two turns; the branch has a retry between its turns
+    make_task(tmp_path, [branch(3, 0.0, calls=[turn("cat a"), retry(), submit()], prefix_retries=1,
+                                prefix_commands=["cat b", "echo z"])])
+    rows = pd.read_csv(episode_csv(analyse_labelled(tmp_path), 3, "full"))
+    assert list(zip(rows["episode_call"], rows["action"])) == [
+        (0, "format_error"), (1, "cat"), (2, "echo"), (3, "cat"), (4, "format_error"), (5, "echo"),
+    ]
+    # the pooled figures still count turns only
+    pooled = pd.read_csv(analyse_labelled(tmp_path) / "first_word" / "fig07_actions_per_turn_full.csv")
+    assert "format_error" not in set(pooled["action"]) and set(pooled["turn"]) == {0, 1}

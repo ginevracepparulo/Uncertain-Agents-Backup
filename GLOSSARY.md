@@ -81,7 +81,13 @@ ratio, then continued at full attention and tested. One row of `unroll.csv` per 
 **Trajectory**: the sequence of turns an agent actually executed in one episode, from its first
 turn to its exit. A *recorded trajectory* is the original full-attention episode; a rollout also
 has a trajectory (the replayed prefix, then its own turns from the branch point on). Trajectory
-analyses of rollouts count only the turns from the branch point on, indexed from 0 at k.
+analyses of rollouts count only the turns from the branch point on, indexed from 0 at k, except
+where they are plotted per branch point against the episode call.
+
+**Episode call**: a model call's index counted from the first call of the recorded trajectory,
+every non-empty reply included, format-error retries too. The branch point k is episode call k
+for every rollout. Contrast the *turn from the branch point*, which counts executed turns only
+and aligns rollouts with different branch points.
 
 **Action vocabulary**: the fixed list of action labels for a bash agent, shared by every labeller
 and by the sampled regime's categorical entropy: `list_dir`, `find_file`, `search_dir`,
@@ -112,8 +118,10 @@ later `SyntaxError` or `IndentationError` traceback names. The file match is a h
 proof of cause. A *recovery* is a run of consecutive failed edits followed directly by a
 successful edit; a run followed by a non-edit action is an *unsuccessful recovery*.
 
-**Branch point (k)**: the turn of a recorded trajectory at which a rollout departs from it: the
-turn decoded under the rollout's ratio. Turns before k are replayed from the recording.
+**Branch point (k)**: the k-th model call of a recorded trajectory, counting every non-empty reply
+including those rejected as format errors, at which a rollout departs from it: the call decoded
+under the rollout's ratio. Calls before k are replayed from the recording. k is therefore not a
+turn index: with format-error retries before it, fewer than k turns precede the branch.
 
 **Turn**: one agent reply that contains exactly one action and was executed. Format-error retries
 (replies with zero or several actions, answered by a format-error message) are not turns; they are

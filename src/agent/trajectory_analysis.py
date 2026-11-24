@@ -20,7 +20,10 @@ run's `git_commit` go to `settings.json`.
 Each turn then gets an Action label from a labeller (`labelling`), an Exit action is
 appended to each trajectory that did not submit, and the label-dependent outputs (`actions.csv`,
 Figs 7, 16, 17 and 18, Table 8 and the editable `pattern_categories.csv`) go to one subfolder per
-labeller. With more than one labeller, `labeller_agreement.csv` compares them turn by turn.
+labeller. Figs 7 and 18 are also drawn per Branch point, by Episode call (the recorded
+trajectory's replayed calls first, format-error replies as `format_error`), in each labeller's
+`by_branch_point/k{k:03d}/`. With more than
+one labeller, `labeller_agreement.csv` compares them turn by turn.
 Outputs go to `{results_root}/trajectory_analysis/{model}/{press}/{mode}/`.
 
     python src/agent/trajectory_analysis.py --results_root results --model qwen3_32b \\
@@ -29,7 +32,7 @@ Outputs go to `{results_root}/trajectory_analysis/{model}/{press}/{mode}/`.
 
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -86,6 +89,11 @@ class Trajectory:
     n_format_retries: int
     exit_status: str
     resolved: bool
+    # The recorded trajectory's k model calls before the branch: each executed command, or None for a
+    # reply rejected as a format error.
+    replayed: list = field(default_factory=list)
+    # The branch's own model calls in order: the index into `turns` of each, None for a format-error retry.
+    call_order: list = field(default_factory=list)
 
     @property
     def outcome(self) -> str:
@@ -149,14 +157,23 @@ def _build_trajectory(
     entry holds the prompt the branch turn saw, so every message past it was produced after k.
     An assistant message is an executed turn (its observation follows, except for submit); a
     user message carrying a `FormatError` is a retry and not a turn."""
+    prefix = traj["messages"][:len(log[0]["messages"])]
+    replayed = []  # an executed command per replayed turn, None per replayed format-error reply
+    for message in prefix:
+        extra = message.get("extra", {})
+        if message["role"] == "assistant" and extra.get("actions"):
+            replayed.append(" && ".join(a["command"] for a in extra["actions"]))
+        elif extra.get("interrupt_type") == "FormatError":
+            replayed.append(None)
     messages = traj["messages"][len(log[0]["messages"]):]
-    turns, retries, calls = [], 0, iter(log)
+    turns, retries, calls, call_order = [], 0, iter(log), []
     for i, message in enumerate(messages):
         extra = message.get("extra", {})
         if message["role"] == "assistant":
             call = next(calls)
             after = messages[i + 1] if i + 1 < len(messages) else {}
             observed = after.get("role") == "user" and "returncode" in after.get("extra", {})
+            call_order.append(len(turns))
             turns.append(Turn(
                 command=" && ".join(a["command"] for a in extra.get("actions", [])),
                 returncode=after["extra"]["returncode"] if observed else None,
@@ -167,7 +184,10 @@ def _build_trajectory(
         elif extra.get("interrupt_type") == "FormatError":
             next(calls)
             retries += 1
-    return Trajectory(task, run, shard, k, ratio, turns, retries, traj["info"].get("exit_status", ""), resolved)
+            call_order.append(None)
+    return Trajectory(
+        task, run, shard, k, ratio, turns, retries, traj["info"].get("exit_status", ""), resolved, replayed, call_order,
+    )
 
 
 def _task_dirs(results_root: Path, model: str, press: str, mode: str):
@@ -325,22 +345,65 @@ def labeller_agreement(actions: dict[str, pd.DataFrame]) -> pd.DataFrame:
 TRAJECTORY_KEY = ["task", "run", "shard", "k", "config"]
 
 
-def actions_per_turn(actions: pd.DataFrame) -> pd.DataFrame:
-    """Fig 7's numbers for one Config: how many trajectories took each action at each turn."""
-    return actions.groupby(["outcome", "turn", "action"]).size().rename("count").reset_index()
+def actions_per_turn(actions: pd.DataFrame, turn: str = "turn") -> pd.DataFrame:
+    """Fig 7's numbers for one Config: how many trajectories took each action at each turn
+    (the `turn` column: turns from k, or `episode_call` for the per-branch-point figures)."""
+    return actions.groupby(["outcome", turn, "action"]).size().rename("count").reset_index()
 
 
-def actions_per_turn_normalised(actions: pd.DataFrame) -> pd.DataFrame:
+def actions_per_turn_normalised(actions: pd.DataFrame, turn: str = "turn") -> pd.DataFrame:
     """Fig 18's numbers: Fig 7's counts divided by `n_running`, the trajectories of that outcome
     still running at the turn -- those with more than `turn` actions (turns are numbered from 0;
     the Exit action counts), so the drop-out of short trajectories does not thin the late turns."""
-    lengths = actions.groupby(TRAJECTORY_KEY + ["outcome"])["turn"].max().add(1).rename("length").reset_index()
-    counts = actions_per_turn(actions)
+    lengths = actions.groupby(TRAJECTORY_KEY + ["outcome"])[turn].max().add(1).rename("length").reset_index()
+    counts = actions_per_turn(actions, turn)
     counts["n_running"] = [
-        int(((lengths["outcome"] == outcome) & (lengths["length"] > turn)).sum())
-        for outcome, turn in zip(counts["outcome"], counts["turn"])
+        int(((lengths["outcome"] == outcome) & (lengths["length"] > t)).sum())
+        for outcome, t in zip(counts["outcome"], counts[turn])
     ]
     return counts.assign(fraction=counts["count"] / counts["n_running"])
+
+
+FORMAT_ERROR = "format_error"  # the pseudo-action of a reply rejected as a format error
+EPISODE_COLUMNS = ["task", "run", "shard", "k", "config", "outcome", "episode_call", "replayed", "command", "label", "action"]
+
+
+def episode_actions(trajectories: list[Trajectory], labeller: Labeller, actions: pd.DataFrame) -> pd.DataFrame:
+    """Every model call of every trajectory by Episode call: the recorded trajectory's k replayed
+    calls (`replayed`), then the branch's own calls from k on, then its Exit action. An executed
+    call is a turn with its action; a reply rejected as a format error is `format_error`. Replayed
+    commands are labelled by the same labeller, and a replayed label is kept if it is in the
+    labeller's vocabulary or `actions` kept it, else `other`. `actions` is `action_table`'s output
+    (with its `action` column), in the same trajectory order."""
+    replayed_labels = iter(labeller.labels([c for t in trajectories for c in t.replayed if c is not None]))
+    kept = set(actions["action"]) | set(labeller.vocabulary)
+    own = {key: group.set_index("turn") for key, group in actions.groupby(TRAJECTORY_KEY)}
+    rows = []
+    for t in trajectories:
+        identity = {"task": t.task, "run": t.run, "shard": t.shard, "k": t.k, "config": t.config, "outcome": t.outcome}
+
+        def add(call: int, replayed: bool, command, label, action):
+            rows.append({**identity, "episode_call": call, "replayed": replayed, "command": command, "label": label,
+                         "action": action})
+
+        for i, command in enumerate(t.replayed):
+            if command is None:
+                add(i, True, "", FORMAT_ERROR, FORMAT_ERROR)
+            else:
+                label = next(replayed_labels)
+                add(i, True, command, label, label if label in kept else OTHER)
+        turns = own[(t.task, t.run, t.shard, t.k, t.config)]
+        call = t.k
+        for j, turn in enumerate(t.call_order):
+            if turn is None:
+                add(call + j, False, "", FORMAT_ERROR, FORMAT_ERROR)
+            else:
+                row = turns.loc[turn]
+                add(call + j, False, row["command"], row["label"], row["action"])
+        if t.exit_action is not None:
+            row = turns.loc[len(t.turns)]
+            add(call + len(t.call_order), False, "", row["label"], row["action"])
+    return pd.DataFrame(rows, columns=EPISODE_COLUMNS)
 
 
 KDE_MIN_BANDWIDTH = 0.5  # turns are whole numbers: never narrower than half a turn
@@ -373,6 +436,34 @@ def action_kde(actions: pd.DataFrame) -> pd.DataFrame:
         rows.append(pd.DataFrame({"outcome": outcome, "action": action, "turn": grid, "density": density, "n": len(group)}))
     columns = ["outcome", "action", "turn", "density", "n"]
     return pd.concat(rows, ignore_index=True)[columns] if rows else pd.DataFrame(columns=columns)
+
+
+def _write_branch_point_figures(episode: pd.DataFrame, configs: list[str], order: list[str], out_dir: Path) -> None:
+    """Figs 7 and 18 per Branch point: in `by_branch_point/k{k:03d}/`, one plot per Config of the
+    tasks branched at k, by Episode call, the branch point marked; one x range for all of them."""
+    if FORMAT_ERROR in set(episode["action"]):
+        order = [a for a in order if a != FORMAT_ERROR] + [FORMAT_ERROR]
+    xlim = (-0.5, float(episode["episode_call"].max()) + 0.5) if len(episode) else (-0.5, 0.5)
+    for k, at_k in episode.groupby("k"):
+        k_dir = out_dir / "by_branch_point" / f"k{int(k):03d}"
+        k_dir.mkdir(parents=True, exist_ok=True)
+        for config in configs:
+            in_config = at_k[at_k["config"] == config]
+            if in_config.empty:
+                continue
+            n_trajectories = in_config.drop_duplicates(TRAJECTORY_KEY)["outcome"].value_counts().to_dict()
+            for figure, table, value, ylabel, name in (
+                (7, actions_per_turn(in_config, "episode_call"), "count", "trajectories",
+                 f"fig07_actions_per_episode_call_{config}"),
+                (18, actions_per_turn_normalised(in_config, "episode_call"), "fraction", "fraction of running trajectories",
+                 f"fig18_actions_per_episode_call_normalised_{config}"),
+            ):
+                table.to_csv(k_dir / f"{name}.csv", index=False)
+                what = "actions per episode call" if figure == 7 else "actions per episode call / trajectories running"
+                plot_actions_per_turn(
+                    table, value, order, n_trajectories, f"Fig {figure}: {what}, {config}, branched at call {int(k)}",
+                    ylabel, k_dir / f"{name}.png", turn="episode_call", xlabel="episode call", branch_point=int(k), xlim=xlim,
+                )
 
 
 def _write_action_figures(actions: pd.DataFrame, configs: list[str], table: pd.DataFrame, out_dir: Path) -> None:
@@ -476,6 +567,9 @@ def analyse(
         labelled[labeller.name] = actions
         actions.to_csv(labeller_dir / "actions.csv", index=False)
         _write_action_figures(actions, configs, table, labeller_dir)
+        _write_branch_point_figures(
+            episode_actions(trajectories, labeller, actions), configs, list(actions["action"].value_counts().index), labeller_dir,
+        )
         _write_pattern_outputs(actions, configs, table, labeller, min_pattern_count, labeller_dir)
         _write_failed_edit_outputs(actions, configs, labeller_dir)
         _write_heatmaps(actions, configs, top_n, labeller_dir)

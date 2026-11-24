@@ -10,6 +10,7 @@ or single-trajectory group still renders.
 """
 
 from pathlib import Path
+from typing import Optional
 
 import matplotlib
 
@@ -72,20 +73,24 @@ def plot_turns_and_tokens(per_trajectory: pd.DataFrame, config: str, path: Path)
 def action_colors(actions: list[str]) -> dict:
     """One fixed color per action, so an action has the same color in every Config's plot."""
     cmap = plt.get_cmap("tab20")
-    return {action: cmap(i % cmap.N) for i, action in enumerate(actions)}
+    colors = {action: cmap(i % cmap.N) for i, action in enumerate(a for a in actions if a != "format_error")}
+    return {**colors, "format_error": (0.12, 0.12, 0.12, 1.0)} if "format_error" in actions else colors
 
 
 def plot_actions_per_turn(
     per_turn: pd.DataFrame, value: str, actions: list[str], n_trajectories: dict, title: str, ylabel: str, path: Path,
+    turn: str = "turn", xlabel: str = "turn from branch point", branch_point: Optional[int] = None,
+    xlim: Optional[tuple] = None,
 ) -> None:
-    """Figs 7 and 18 for one Config: a stacked bar per turn from k of `value` by action, resolved
-    and non-resolved side by side. `per_turn` has outcome, turn, action and `value`;
-    `n_trajectories` maps each outcome to its n."""
+    """Figs 7 and 18 for one Config: a stacked bar per turn of `value` by action, resolved and
+    non-resolved side by side. `per_turn` has outcome, the `turn` column, action and `value`;
+    `n_trajectories` maps each outcome to its n. With `branch_point`, a dashed line marks where
+    the rollouts left the recorded trajectory (the per-branch-point figures, by Episode call)."""
     colors = action_colors(actions)
     fig, axes = plt.subplots(1, len(OUTCOMES), sharex=True, sharey=True, figsize=(12, 4), squeeze=False)
     for ax, outcome in zip(axes[0], OUTCOMES):
         table = per_turn[per_turn["outcome"] == outcome].pivot_table(
-            index="turn", columns="action", values=value, aggfunc="sum", fill_value=0,
+            index=turn, columns="action", values=value, aggfunc="sum", fill_value=0,
         )
         bottom = pd.Series(0.0, index=table.index)
         for action in actions:
@@ -93,7 +98,13 @@ def plot_actions_per_turn(
                 ax.bar(table.index, table[action], bottom=bottom, color=colors[action], label=action, width=0.85)
                 bottom += table[action]
         ax.set_title(f"{outcome} (n={n_trajectories.get(outcome, 0)})", fontsize="medium")
-        ax.set_xlabel("turn from branch point")
+        ax.set_xlabel(xlabel)
+        if branch_point is not None:
+            ax.axvline(branch_point - 0.5, color="black", linestyle="--", linewidth=1)
+            ax.annotate(f"branch point (k={branch_point})", xy=(branch_point - 0.5, 1), xycoords=("data", "axes fraction"),
+                        xytext=(3, -3), textcoords="offset points", ha="left", va="top", fontsize="small")
+        if xlim is not None:
+            ax.set_xlim(*xlim)
     axes[0][0].set_ylabel(ylabel)
     handles = [plt.Rectangle((0, 0), 1, 1, color=colors[a]) for a in actions]
     fig.legend(handles, actions, loc="center right", fontsize="small")
