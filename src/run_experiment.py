@@ -172,7 +172,7 @@ SRC_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SRC_DIR))
 sys.path.append(str(SRC_DIR.parent / "third_party" / "kvpress" / "evaluation"))
 
-from agent.agent_utils import make_category_classifier  # noqa: E402
+from agent.labelling import build_labeller  # noqa: E402
 from compression import load_model_and_tokenizer  # noqa: E402
 from output.scores import TurnMatchScores  # noqa: E402
 from output.write_run_outputs import (  # noqa: E402
@@ -225,9 +225,7 @@ def main(
     convergence_grid: Optional[str] = None,
     is_mc_nested: bool = True,
     compute_sequence_KL: bool = True,
-    category_model: Optional[str] = None,
-    category_taxonomy_path: Optional[str] = None,
-    category_cache_path: Optional[str] = None,
+    category_labeller: Optional[str] = None,
     compute_bertscore: bool = True,
     ece_metric: str = "rouge-1",
     n_ece_bins: int = 5,
@@ -271,7 +269,7 @@ def main(
     `merge_from` over those dirs pools the draws back into one `n_mc_samples`-draw estimate per
     config (`combine_mc_shards`); `convergence_grid` is still over the full pool and is applied
     at the merge. Agent turns are pooled per span (`all`/`reasoning`/`action`); the action
-    categories are not pooled, so `category_model` can't be combined with `n_mc_shards`.
+    categories are not pooled, so `category_labeller` can't be combined with `n_mc_shards`.
 
     `mc_score_batch_size` does the same for the KL scoring passes, which re-score `full`'s draws
     under each compressed cache (default: `mc_batch_size`).
@@ -340,16 +338,13 @@ def main(
     `turn_stride` keeps every k-th usable turn (applied before `task_ids`), the same turns
     `agent_unroll.py --turn_stride k` branches from, so its `unroll.csv` pairs with these records.
 
-    `category_model` (sampled regime + agent trajectories only) turns on the categorical
-    uncertainty axis: an LLM (called via `litellm` as `category_model`, e.g.
-    "gpt-4o-mini" or "claude-haiku-4-5") classifies each MC draw's bash tool call into an
-    action category (`action_taxonomy.py`), and `H_cat`/`KL_cat`/`IG_cat` report entropy/KL
-    over those categories instead of tokens -- see `process_task_sampled`'s docstring for why
-    this needs no extra inference pass. Leave it unset to skip categorization entirely (the
-    default; no `litellm` import, no network calls). `category_taxonomy_path` points at the
-    taxonomy file to load and merge newly-proposed categories into (default: an in-memory
-    taxonomy that starts fresh and is discarded); `category_cache_path` similarly persists the
-    command -> category cache across runs so identical commands are never re-classified.
+    `category_labeller` (sampled regime + agent trajectories only) turns on the categorical
+    uncertainty axis: a labeller from `agent.labelling` (`rule_based` or `llm_based`) gives each
+    MC draw's bash tool call an Action vocabulary label, and `H_cat`/`KL_cat`/`IG_cat` report
+    entropy/KL over those labels instead of tokens -- see `process_task_sampled`'s docstring for
+    why this needs no extra inference pass. Leave it unset to skip categorization entirely (the
+    default). `llm_based` shares its taxonomy and command cache with the trajectory analysis,
+    under `results/trajectory_analysis/llm_based/`, so a command is classified only once.
     """
     # The exact keyword args main() got (incl. defaults), validated and grouped (`run_spec`).
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -395,17 +390,13 @@ def run(spec: RunSpec) -> None:
     if spec.regime == "sampled":
         # ---- sampled regime: entropy H(Y|x) + benchmark accuracy + calibration ----
         if tasks:
-            # Built once, shared by every task: the cache and any taxonomy growth (new LLM-proposed
-            # categories) both need to accumulate across the whole run, not reset per task. `None`
-            # keeps this module free of any litellm/network dependency.
-            classify_fn, persist_categories = None, None
-            if spec.category_model is not None:
-                classify_fn, persist_categories = make_category_classifier(
-                    spec.category_model, spec.category_taxonomy_path, spec.category_cache_path
-                )
+            # Built once, shared by every task; an LLM-based labeller saves its cache as it goes.
+            classify_fn = None
+            if spec.category_labeller is not None:
+                classify_fn = build_labeller(spec.category_labeller).labels
             run_sampled_tasks(
                 model, tokenizer, tasks, run_dir, spec.compression, budget, spec.sampling, classify_fn,
-                spec.tasks.label, after_task=persist_categories,
+                spec.tasks.label,
             )
         if spec.aggregate:
             # Scored from the scorer inputs stored with each task, so tasks finished by an

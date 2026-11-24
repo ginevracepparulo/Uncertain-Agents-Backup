@@ -58,11 +58,11 @@ def pattern_table(patterns: pd.DataFrame, min_count: int) -> pd.DataFrame:
 CATEGORIES = (
     "Reproduction", "Localization (File)", "Localization (Line)", "Editing", "Submission", "Other",
 )
-# Labels the rules recognise (the rule-based labeller's); a labeller's own edit labels are added.
+# The Action vocabulary labels the rules recognise; a labeller's own edit labels are added.
 SUBMIT_LABELS = frozenset({"submit"})
-RUN_LABELS = frozenset({"python", "pytest"})
-LINE_LABELS = frozenset({"cat", "sed", "head", "tail", "nl"})
-FILE_LABELS = frozenset({"find", "ls", "grep"})
+RUN_LABELS = frozenset({"run_tests", "run_python", "run_script"})
+LINE_LABELS = frozenset({"view_file", "search_file"})
+FILE_LABELS = frozenset({"search_dir", "find_file", "list_dir"})
 
 
 def guess_category(pattern: str, edit_labels: frozenset) -> str:

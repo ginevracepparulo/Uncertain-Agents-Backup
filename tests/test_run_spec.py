@@ -90,8 +90,8 @@ def test_shard_rules():
         spec(teacher_forcing=False, n_mc_shards=2)
     with pytest.raises(AssertionError, match="sampled regime"):
         spec(n_mc_shards=2, mc_shard=0)
-    with pytest.raises(AssertionError, match="category_model"):
-        spec(teacher_forcing=False, n_mc_shards=2, mc_shard=0, category_model="gpt-4o-mini")
+    with pytest.raises(AssertionError, match="category_labeller"):
+        spec(teacher_forcing=False, n_mc_shards=2, mc_shard=0, category_labeller="rule_based")
 
 
 def test_task_source():

@@ -2,33 +2,25 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-Action labellers for the trajectory analysis: a labeller maps a turn's command to an Action
-label, has a name (its output subfolder) and declares which of its labels are edits.
-
-The rule-based labeller reads the command as bash does, leniently: a quote-aware split into
-simple commands at `&&`, `||`, `;`, `|`, `&` and newlines (heredoc bodies and comments skipped,
-an unterminated quote running to the end), then labels the first simple command that is not a
-`cd`, after stripping environment assignments, `timeout` and `sudo`.
+Reading an agent's bash command the way bash does, leniently: a quote-aware split into simple
+commands at `&&`, `||`, `;`, `|`, `&` and newlines (heredoc bodies and comments skipped, an
+unterminated quote running to the end), plus the helpers the labellers share: stripping
+environment assignments, `timeout` and `sudo`, spotting setup steps (`cd`, `export`), and
+spotting mini-swe-agent's submit.
 """
 
 import re
 from dataclasses import dataclass, field
-from typing import Protocol
-
-
-class Labeller(Protocol):
-    name: str
-    edit_labels: frozenset
-
-    def label(self, command: str) -> str: ...
 
 
 @dataclass
 class SimpleCommand:
-    """One simple command of a chain or pipe: its words (quotes removed) and the redirection
-    operators it uses (`>`, `>>`, `<`, `<<`)."""
+    """One simple command of a chain or pipe: its words (quotes removed, redirections taken
+    out), the redirection operators it uses (`>`, `>>`, `<`, `<<`) and the files its standard
+    output is redirected into (`> f`, `>> f`; not `2> f`, `>&2` or `/dev/null`)."""
     words: list = field(default_factory=list)
     redirections: list = field(default_factory=list)
+    outputs: list = field(default_factory=list)
     piped: bool = False  # reads the previous simple command's output through `|`
 
 
@@ -40,21 +32,28 @@ def split_command(command: str) -> list[SimpleCommand]:
     """The simple commands of `command`, in order, empty ones dropped."""
     commands, current = [], SimpleCommand()
     word, quote, heredocs, want_delimiter = None, None, [], False
+    target = None  # the redirection whose target the next word is: (operator, file descriptor)
     i, n = 0, len(command)
 
     def end_word():
-        nonlocal word, want_delimiter
+        nonlocal word, want_delimiter, target
         if word is not None:
             if want_delimiter:
                 heredocs.append(word)
                 want_delimiter = False
+            elif target is not None:
+                operator, fd = target
+                if operator in (">", ">>") and fd in ("", "1") and word != "/dev/null":
+                    current.outputs.append(word)
+                target = None
             else:
                 current.words.append(word)
         word = None
 
     def end_command(piped_next: bool = False):
-        nonlocal current
+        nonlocal current, target
         end_word()
+        target = None
         if current.words:
             commands.append(current)
         current = SimpleCommand(piped=piped_next)
@@ -105,10 +104,15 @@ def split_command(command: str) -> list[SimpleCommand]:
                 i = end if end != -1 else n
             heredocs = []
         elif c in "<>":
+            fd = ""
+            if word is not None and word.isdigit():  # `2>`: the digits name a file descriptor
+                fd, word = word, None
             end_word()
             operator = next(op for op in ("<<-", "<<", ">>", ">&", ">", "<") if command.startswith(op, i))
             current.redirections.append(operator.rstrip("-&") or operator)
             want_delimiter = operator.startswith("<<")
+            if not want_delimiter:
+                target = (operator, fd)
             i += len(operator) - 1
         elif any(command.startswith(sep, i) for sep in _SEPARATORS):
             separator = next(sep for sep in _SEPARATORS if command.startswith(sep, i))
@@ -121,12 +125,17 @@ def split_command(command: str) -> list[SimpleCommand]:
     return commands
 
 
-def _strip_wrappers(words: list[str]) -> list[str]:
-    """`words` without leading environment assignments, `sudo` and `timeout` (and their options)."""
+def strip_wrappers(words: list[str]) -> list[str]:
+    """`words` without leading environment assignments and the wrappers `sudo`, `timeout`,
+    `env`, `nohup` and `time` (with their options)."""
     words = list(words)
     while words:
-        if _ASSIGNMENT.match(words[0]):
+        if _ASSIGNMENT.match(words[0]) or words[0] in ("nohup", "time"):
             words.pop(0)
+        elif words[0] == "env":
+            words.pop(0)
+            while words and (words[0].startswith("-") or _ASSIGNMENT.match(words[0])):
+                words.pop(0)
         elif words[0] == "sudo":
             words.pop(0)
             while words and words[0].startswith("-"):
@@ -144,68 +153,26 @@ def _strip_wrappers(words: list[str]) -> list[str]:
     return words
 
 
-def _program(words: list[str]) -> str:
+def program(words: list[str]) -> str:
     return words[0].rsplit("/", 1)[-1] if words else ""
 
 
-def _is_setup(words: list[str]) -> bool:
+def is_setup(words: list[str]) -> bool:
     """A `cd`, or an `export` that only sets variables: it prepares the command, it is not the
-    action. (A bare `FOO=1` is stripped to nothing by `_strip_wrappers` already.)"""
-    program = _program(words)
-    return program == "cd" or (program == "export" and all(_ASSIGNMENT.match(w) for w in words[1:]))
+    action. (A bare `FOO=1` is stripped to nothing by `strip_wrappers` already.)"""
+    name = program(words)
+    return name == "cd" or (name == "export" and all(_ASSIGNMENT.match(w) for w in words[1:]))
 
 
+# mini-swe-agent ends an episode when the agent runs `echo` with this marker.
 SUBMIT_MARKER = "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
-_PYTHON = re.compile(r"^python(\d+(\.\d+)?)?$")
-_SHELLS = frozenset({"bash", "sh", "zsh"})
 
 
-class RuleBasedLabeller:
-    """Labels a command by the program its first simple command runs, `cd`s and variable-only
-    `export`s skipped (a command that is nothing else is labelled by its first), with
-    overrides for the actions B.3 cares about:
-
-      * `submit`: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT` anywhere in the command;
-      * `sed_edit`: `sed -i` / `--in-place`;
-      * `write_file`: `cat`, `echo` or `printf` redirected into a file (heredocs included), or
-        `tee` in the same pipe;
-      * `pytest`: `pytest` / `python -m pytest`;
-      * `python`: any other `python`, `python3`, `python3.x` or `*.py` run;
-      * `bash`: a `bash` / `sh` / `zsh` or `*.sh` run, so each script is not a label of its own.
-    """
-
-    name = "rule_based"
-    # `patch` applies a diff in place: an edit, though it has no override of its own.
-    edit_labels = frozenset({"sed_edit", "write_file", "patch"})
-
-    def label(self, command: str) -> str:
-        simple = [(c, _strip_wrappers(c.words)) for c in split_command(command)]
-        simple = [(c, words) for c, words in simple if words]
-        if any(words[0] == "echo" and SUBMIT_MARKER in words for _, words in simple):
-            return "submit"
-        acting = [i for i, (_, words) in enumerate(simple) if not _is_setup(words)]
-        if not acting:
-            return _program(simple[0][1]) if simple else ""
-        first = acting[0]
-        head, words = simple[first]
-        program = _program(words)
-        pipe = []  # the programs reading `head`'s output through `|`
-        for following, following_words in simple[first + 1:]:
-            if not following.piped:
-                break
-            pipe.append(_program(following_words))
-        if program == "sed" and any(w == "--in-place" or (w.startswith("-i") and not w.startswith("--")) for w in words[1:]):
-            return "sed_edit"
-        if (program in ("cat", "echo", "printf") and {">", ">>"} & set(head.redirections)) or "tee" in [program, *pipe]:
-            return "write_file"
-        if program == "pytest" or (_PYTHON.match(program) and words[1:3] == ["-m", "pytest"]):
-            return "pytest"
-        if _PYTHON.match(program) or program.endswith(".py"):
-            return "python"
-        if program in _SHELLS or program.endswith(".sh"):
-            return "bash"
-        return program
+def is_submit(command: str) -> bool:
+    """Whether `command` submits: `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT` anywhere in it."""
+    return any(words[:1] == ["echo"] and SUBMIT_MARKER in words for words in simple_words(command))
 
 
-# The labellers the CLI can name; each writes to a subfolder named after it.
-LABELLERS = {RuleBasedLabeller.name: RuleBasedLabeller}
+def simple_words(command: str) -> list[list[str]]:
+    """The words of each simple command of `command`, wrappers stripped, empty ones dropped."""
+    return [words for words in (strip_wrappers(c.words) for c in split_command(command)) if words]

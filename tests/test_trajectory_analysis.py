@@ -12,7 +12,9 @@ import json
 import pandas as pd
 import pytest
 
-from agent.trajectory_analysis import analyse
+from agent.action_patterns import guess_category
+from agent.labelling import RuleBasedLabeller
+from agent.trajectory_analysis import analyse, group_rare_actions, labeller_agreement
 from agent.trajectory_settings import SettingsMismatch
 from trajectory_trees import branch, make_task, retry, submit, turn
 
@@ -313,9 +315,10 @@ class FirstWordLabeller:
     """A trivial labeller, so these tests don't depend on the rule-based rules."""
     name = "first_word"
     edit_labels = frozenset({"edit"})
+    vocabulary = frozenset()
 
-    def label(self, command):
-        return command.split()[0]
+    def labels(self, commands):
+        return [command.split()[0] for command in commands]
 
 
 def analyse_labelled(root, **kwargs):
@@ -343,6 +346,47 @@ def test_trajectories_that_did_not_submit_end_with_their_exit_action(tmp_path):
         3: ["ls", "grep", "exit_format"],
         4: ["ls", "grep", "exit_error"],
     }
+
+
+def test_vocabulary_labels_are_always_kept_and_top_n_only_limits_added_categories():
+    labels = ["list_dir"] * 3 + ["view_file", "run_benchmark", "run_benchmark", "profile", "exit_limit"]
+    actions = group_rare_actions(pd.DataFrame({"label": labels}), top_n=1, vocabulary=frozenset({"list_dir", "view_file"}))
+    assert list(actions["action"]) == ["list_dir"] * 3 + ["view_file", "run_benchmark", "run_benchmark", "other", "exit_limit"]
+
+
+def test_labeller_agreement_compares_turns_with_added_categories_as_other():
+    turns = {"command": ["ls", "cat a", "python b.py", ""]}
+    actions = {
+        "rule_based": pd.DataFrame({**turns, "label": ["list_dir", "view_file", "run_python", "exit_limit"]}),
+        "llm_based": pd.DataFrame({**turns, "label": ["list_dir", "search_file", "run_benchmark", "exit_limit"]}),
+    }
+    table = labeller_agreement(actions)
+    assert set(zip(table["label_a"], table["label_b"], table["count"])) == {
+        ("list_dir", "list_dir", 1), ("view_file", "search_file", 1), ("run_python", "other", 1),
+    }
+    assert table["agreement"].tolist() == pytest.approx([1 / 3] * 3)
+    assert set(table["labeller_a"]) == {"rule_based"} and set(table["labeller_b"]) == {"llm_based"}
+
+
+@pytest.mark.parametrize("pattern, category", [
+    ("view_file -> edit_file -> submit", "Submission"),
+    ("list_dir -> run_tests -> view_file", "Reproduction"),
+    ("run_script -> install -> git", "Reproduction"),
+    ("write_file -> view_file -> list_dir", "Editing"),
+    ("search_file -> view_file -> list_dir", "Localization (Line)"),
+    ("search_dir -> find_file -> list_dir", "Localization (File)"),
+    ("install -> git -> inspect_env", "Other"),
+])
+def test_pattern_categories_are_guessed_from_vocabulary_labels(pattern, category):
+    assert guess_category(pattern, RuleBasedLabeller.edit_labels) == category
+
+
+def test_two_labellers_write_their_agreement(tmp_path):
+    make_task(tmp_path, [branch(0, 0.0, calls=[turn("ls"), turn("cat a.py"), submit()])])
+    out_dir = analyse(tmp_path, "test_model", "snapkv", "sampled_prefill", [RuleBasedLabeller(), FirstWordLabeller()])
+    table = pd.read_csv(out_dir / "labeller_agreement.csv")
+    assert set(zip(table["label_a"], table["label_b"])) == {("list_dir", "other"), ("view_file", "other"), ("submit", "other")}
+    assert (out_dir / "rule_based" / "actions.csv").exists()
 
 
 def test_labels_outside_the_most_common_are_grouped_as_other_over_all_configs(tmp_path):
@@ -439,37 +483,37 @@ def categories(out_dir):
 
 def test_the_pattern_category_file_is_prefilled_by_rules(tmp_path):
     make_task(tmp_path, [
-        branch(0, 0.0, calls=[turn("ls"), turn("cat a"), turn("cat b"), turn("edit f"), turn("python t.py"), turn("submit")]),
-        branch(1, 0.0, calls=[turn("edit f"), turn("edit g"), turn("ls"), turn("python r.py"), turn("ls"), turn("ls")]),
-        branch(2, 0.0, calls=[turn("find ."), turn("ls"), turn("grep x"), turn("pip i"), turn("pip i"), turn("pip i")]),
+        branch(0, 0.0, calls=[turn("list_dir"), turn("view_file a"), turn("view_file b"), turn("edit f"), turn("run_python t.py"), turn("submit")]),
+        branch(1, 0.0, calls=[turn("edit f"), turn("edit g"), turn("list_dir"), turn("run_python r.py"), turn("list_dir"), turn("list_dir")]),
+        branch(2, 0.0, calls=[turn("find_file ."), turn("list_dir"), turn("search_dir x"), turn("pip i"), turn("pip i"), turn("pip i")]),
     ])
     assert categories(analyse_labelled(tmp_path)) == {
-        "ls -> cat -> cat": "Localization (Line)",
-        "edit -> python -> submit": "Submission",
-        "edit -> edit -> ls": "Editing",
-        "python -> ls -> ls": "Reproduction",
-        "find -> ls -> grep": "Localization (File)",
+        "list_dir -> view_file -> view_file": "Localization (Line)",
+        "edit -> run_python -> submit": "Submission",
+        "edit -> edit -> list_dir": "Editing",
+        "run_python -> list_dir -> list_dir": "Reproduction",
+        "find_file -> list_dir -> search_dir": "Localization (File)",
         "pip -> pip -> pip": "Other",
     }
 
 
 def test_a_rerun_keeps_edited_categories_and_adds_new_patterns(tmp_path):
-    make_task(tmp_path, [branch(0, 0.0, calls=[turn("ls"), turn("cat a"), turn("cat b")])])
+    make_task(tmp_path, [branch(0, 0.0, calls=[turn("list_dir"), turn("view_file a"), turn("view_file b")])])
     out_dir = analyse_labelled(tmp_path)
     path = out_dir / "first_word" / "pattern_categories.csv"
     path.write_text(path.read_text().replace("Localization (Line)", "Reproduction"))  # the user's correction
-    make_task(tmp_path, [branch(0, 0.0, calls=[turn("find ."), turn("ls"), turn("grep x")])], task="repo__repo-2")
+    make_task(tmp_path, [branch(0, 0.0, calls=[turn("find_file ."), turn("list_dir"), turn("search_dir x")])], task="repo__repo-2")
     assert categories(analyse_labelled(tmp_path)) == {
-        "ls -> cat -> cat": "Reproduction",
-        "find -> ls -> grep": "Localization (File)",
+        "list_dir -> view_file -> view_file": "Reproduction",
+        "find_file -> list_dir -> search_dir": "Localization (File)",
     }
 
 
 def test_fig16_gives_each_categorys_share_of_the_window_patterns_per_config(tmp_path):
     make_task(tmp_path, [
-        branch(0, 0.0, calls=[turn("ls"), turn("cat a"), turn("cat b"), turn("edit f"), turn("edit g"), turn("ls")]),
-        branch(1, 0.0, calls=[turn("find ."), turn("ls"), turn("grep x"), turn("edit f"), turn("edit g"), turn("ls")]),
-        branch(0, 0.95, calls=[turn("ls"), turn("cat a"), turn("cat b")], resolved=True),
+        branch(0, 0.0, calls=[turn("list_dir"), turn("view_file a"), turn("view_file b"), turn("edit f"), turn("edit g"), turn("list_dir")]),
+        branch(1, 0.0, calls=[turn("find_file ."), turn("list_dir"), turn("search_dir x"), turn("edit f"), turn("edit g"), turn("list_dir")]),
+        branch(0, 0.95, calls=[turn("list_dir"), turn("view_file a"), turn("view_file b")], resolved=True),
     ])
     out_dir = analyse_labelled(tmp_path)
     fig16 = pd.read_csv(out_dir / "first_word" / "fig16_pattern_categories.csv")
@@ -485,7 +529,7 @@ def test_fig16_gives_each_categorys_share_of_the_window_patterns_per_config(tmp_
 
     # a corrected category is what Fig 16 counts on the next run
     path = out_dir / "first_word" / "pattern_categories.csv"
-    path.write_text(path.read_text().replace("ls -> cat -> cat,Localization (Line)", "ls -> cat -> cat,Reproduction"))
+    path.write_text(path.read_text().replace("list_dir -> view_file -> view_file,Localization (Line)", "list_dir -> view_file -> view_file,Reproduction"))
     fig16 = pd.read_csv(analyse_labelled(tmp_path) / "first_word" / "fig16_pattern_categories.csv")
     assert "Localization (Line)" not in set(fig16["category"])
 

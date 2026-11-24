@@ -296,15 +296,15 @@ def process_task_sampled(
 
     With `classify_fn` set (agent tasks only -- ignored otherwise), each config's 
     draws are additionally mapped onto action categories (`sampled_categories`, 
-    `action_classifier.py`) and get a *categorical* entropy `H_cat`/ KL `KL_cat` 
+    `agent.labelling`) and get a *categorical* entropy `H_cat`/ KL `KL_cat` 
     alongside the token-level `H_seq`/ `KL_seq`: an uncertainty measured over what 
     the agent decided to do rather than the exact tokens it emitted, so a draw that
     only reorders `ls`'s flags does not count as a different outcome from another 
     draw of the same command. Unlike `KL_seq`, `KL_cat` needs no common re-scored 
     samples -- it is a plug-in estimate from each config's own category counts 
     (`categorical_KL_estimate`) -- so it costs no extra inference pass, only the 
-    classifier calls `classify_fn` makes (which `action_classifier.classify_actions`
-    caches by exact command string across the whole run).
+    labelling `classify_fn` does (the LLM-based labeller caches by exact command string,
+    across runs).
 
     Batch sizes (`sampling`): `mc_batch_size` (sampling) and `mc_score_batch_size` (KL scoring, default
     `mc_batch_size`) are caps, None meaning `n_mc_samples`. With `mc_auto_batch` each pass's
@@ -482,14 +482,12 @@ def process_task_sampled(
 def run_sampled_tasks(
     model, tokenizer, tasks: list[Task], run_dir: RunDir, compression: CompressionSpec, budget: TokenBudget,
     sampling: SamplingSpec, classify_fn: Optional[Callable[[list[str]], list[str]]] = None, run_label: str = "",
-    after_task: Optional[Callable[[], None]] = None,
 ) -> None:
     """
     The per-task half of the sampled regime: run `process_task_sampled` on each task and
     store its rows in `run_dir` (records, convergence traces, draws, category samples and the
     task's scorer inputs) as soon as it finishes, so a killed job keeps every completed
     task. Nothing here looks across tasks; `summarize_sampled_run` does that afterwards.
-    `after_task` runs after each task is written (main uses it to persist the taxonomy).
 
     In an MC-sharded or repeated-trials run (`sampling.split`) this job draws `sampling.draws` of
     one trial of each config's pool: its records carry `mc_shard`/`n_mc_shards` and
@@ -515,5 +513,3 @@ def run_sampled_tasks(
             task.task_id, df, convergence=convergence, draws=draws,
             categories=category_samples_frame(category_samples, task.task_id), scorer_inputs=task.raw or {},
         )
-        if after_task is not None:
-            after_task()

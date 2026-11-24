@@ -3,8 +3,9 @@
 
 """
 Trajectory analysis of rollouts: SWE-agent's appendix B.3 (Yang et al., NeurIPS 2024) applied to
-the branches `agent_unroll.py` wrote to disk. Reads files only -- no model, dataset or GPU -- so
-the outputs can be rebuilt at any time, like the Derived outputs of an entropy run.
+the branches `agent_unroll.py` wrote to disk. Reads files only -- no dataset, and no model or GPU
+except the `llm_based` labeller's for commands not yet in its cache -- so the outputs can be
+rebuilt at any time, like the Derived outputs of an entropy run.
 
 For one model, press and `{regime}_{eviction}` mode it finds every task under
 
@@ -16,14 +17,14 @@ apart, the exit status, the total tokens and the verdict. Only graded rollouts a
 are pooled only when their settings match (`trajectory_settings`); the merged settings and each
 run's `git_commit` go to `settings.json`.
 
-Each turn then gets an Action label from a labeller (`action_labeller`), an Exit action is
+Each turn then gets an Action label from a labeller (`labelling`), an Exit action is
 appended to each trajectory that did not submit, and the label-dependent outputs (`actions.csv`,
 Figs 7, 16, 17 and 18, Table 8 and the editable `pattern_categories.csv`) go to one subfolder per
-labeller.
+labeller. With more than one labeller, `labeller_agreement.csv` compares them turn by turn.
 Outputs go to `{results_root}/trajectory_analysis/{model}/{press}/{mode}/`.
 
     python src/agent/trajectory_analysis.py --results_root results --model qwen3_32b \\
-        --press snapkv --mode sampled_prefill
+        --press snapkv --mode sampled_prefill [--labeller rule_based --labeller llm_based]
 """
 
 import json
@@ -43,7 +44,8 @@ from output.trajectory_plots import (  # noqa: E402
     plot_action_kde, plot_actions_per_turn, plot_count_histogram, plot_next_action_heatmap, plot_pattern_categories,
     plot_recovery_probability, plot_turns_and_tokens, plot_turns_histogram,
 )
-from agent.action_labeller import LABELLERS, Labeller, RuleBasedLabeller  # noqa: E402
+from agent.labelling import LABELLER_NAMES, Labeller, RuleBasedLabeller, build_labeller  # noqa: E402
+from agent.labelling.vocabulary import OTHER, VOCABULARY  # noqa: E402
 from agent.action_patterns import (  # noqa: E402
     CATEGORIES, category_frequencies, pattern_categories, pattern_table, window_patterns,
 )
@@ -262,10 +264,12 @@ def action_table(trajectories: list[Trajectory], labeller: Labeller) -> pd.DataF
     then the Exit action (at turn n_turns) when the agent did not submit. `label` is the
     labeller's; `is_edit` / `failed_edit` mark its edits and Failed edits (`failed_edits`);
     `action` is what the figures use (see `group_rare_actions`)."""
+    # Label every command at once, so an LLM-based labeller sees the whole batch.
+    all_labels = iter(labeller.labels([turn.command for t in trajectories for turn in t.turns]))
     rows = []
     for t in trajectories:
         identity = {"task": t.task, "run": t.run, "shard": t.shard, "k": t.k, "config": t.config, "outcome": t.outcome}
-        labels = [labeller.label(turn.command) for turn in t.turns]
+        labels = [next(all_labels) for _ in t.turns]
         failed = failed_edit_turns(
             labels, [turn.returncode for turn in t.turns], [turn.observation for turn in t.turns],
             [turn.command for turn in t.turns], labeller.edit_labels,
@@ -279,17 +283,43 @@ def action_table(trajectories: list[Trajectory], labeller: Labeller) -> pd.DataF
     return pd.DataFrame(rows, columns=ACTION_COLUMNS[:-1])
 
 
-OTHER = "other"
-
-
-def group_rare_actions(actions: pd.DataFrame, top_n: int) -> pd.DataFrame:
-    """`actions` with an `action` column: the label when it is one of the `top_n` most common over
-    all Configs pooled (so every Config's figures use the same labels) or an Exit action, which is
-    always kept so the way episodes end stays visible; `other` for the rest."""
-    counts = actions.loc[~actions["label"].isin(EXIT_ACTION_LABELS), "label"].value_counts()
+def group_rare_actions(actions: pd.DataFrame, top_n: int, vocabulary: frozenset = frozenset()) -> pd.DataFrame:
+    """`actions` with an `action` column: the label when it is in the labeller's `vocabulary`, an
+    Exit action (kept so the way episodes end stays visible), or one of the `top_n` most common
+    other labels (an LLM's added categories) over all Configs pooled, so every Config's figures
+    use the same labels; `other` for the rest."""
+    always = set(vocabulary) | EXIT_ACTION_LABELS
+    counts = actions.loc[~actions["label"].isin(always), "label"].value_counts()
     ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))  # ties broken by name
-    kept = {label for label, _ in ranked[:top_n]} | EXIT_ACTION_LABELS
+    kept = {label for label, _ in ranked[:top_n]} | always
     return actions.assign(action=actions["label"].where(actions["label"].isin(kept), OTHER))
+
+
+AGREEMENT_COLUMNS = ["labeller_a", "labeller_b", "label_a", "label_b", "count", "share", "agreement"]
+
+
+def labeller_agreement(actions: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """`labeller_agreement.csv`: for each pair of labellers, how often each pair of labels was
+    given to the same turn (`count`, `share` of the pair's turns) and the pair's overall
+    `agreement` (the share of turns given the same label). Turns only, no Exit actions; a label
+    outside the Action vocabulary (an LLM-added category) counts as `other`."""
+    names, frames = list(actions), []
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            turns = [actions[n].loc[actions[n]["command"].fillna("") != "", "label"].reset_index(drop=True) for n in (a, b)]
+            pair = pd.DataFrame({
+                "label_a": turns[0].where(turns[0].isin(list(VOCABULARY)), OTHER),
+                "label_b": turns[1].where(turns[1].isin(list(VOCABULARY)), OTHER),
+            })
+            table = pair.value_counts().rename("count").reset_index()
+            table["share"] = table["count"] / len(pair)
+            table["agreement"] = (pair["label_a"] == pair["label_b"]).mean()
+            frames.append(table.assign(labeller_a=a, labeller_b=b))
+    if not frames:
+        return pd.DataFrame(columns=AGREEMENT_COLUMNS)
+    table = pd.concat(frames, ignore_index=True)[AGREEMENT_COLUMNS]
+    return table.sort_values(["labeller_a", "labeller_b", "count", "label_a", "label_b"],
+                             ascending=[True, True, False, True, True], ignore_index=True)
 
 
 TRAJECTORY_KEY = ["task", "run", "shard", "k", "config"]
@@ -438,15 +468,19 @@ def analyse(
         per_trajectory.to_csv(out_dir / f"fig15_turns_tokens_{config}.csv", index=False)
         plot_turns_and_tokens(per_trajectory, config, out_dir / f"fig15_turns_tokens_{config}.png")
 
+    labelled = {}
     for labeller in labellers if labellers is not None else [RuleBasedLabeller()]:
         labeller_dir = out_dir / labeller.name
         labeller_dir.mkdir(exist_ok=True)
-        actions = group_rare_actions(action_table(trajectories, labeller), top_n)
+        actions = group_rare_actions(action_table(trajectories, labeller), top_n, labeller.vocabulary)
+        labelled[labeller.name] = actions
         actions.to_csv(labeller_dir / "actions.csv", index=False)
         _write_action_figures(actions, configs, table, labeller_dir)
         _write_pattern_outputs(actions, configs, table, labeller, min_pattern_count, labeller_dir)
         _write_failed_edit_outputs(actions, configs, labeller_dir)
         _write_heatmaps(actions, configs, top_n, labeller_dir)
+    if len(labelled) > 1:
+        labeller_agreement(labelled).to_csv(out_dir / "labeller_agreement.csv", index=False)
     return out_dir
 
 
@@ -459,14 +493,15 @@ def main(
     model: str = typer.Option(..., "--model"),
     press: str = typer.Option(..., "--press"),
     mode: str = typer.Option(..., "--mode", help="{regime}_{eviction}, e.g. sampled_prefill"),
-    labeller: list[str] = typer.Option(["rule_based"], "--labeller", help=f"Action labeller(s): {sorted(LABELLERS)}"),
-    top_n: int = typer.Option(15, "--top_n", "--top-n", help="Labels outside the N most common become `other`"),
+    labeller: list[str] = typer.Option(["rule_based"], "--labeller", help=f"Action labeller(s): {list(LABELLER_NAMES)}"),
+    top_n: int = typer.Option(15, "--top_n", "--top-n", help="LLM-added categories outside the N most common become `other`"),
     min_pattern_count: int = typer.Option(2, "--min_pattern_count", "--min-pattern-count", help="Table 8 keeps patterns seen at least this often"),
 ) -> None:
-    unknown = set(labeller) - set(LABELLERS)
+    unknown = set(labeller) - set(LABELLER_NAMES)
     if unknown:
-        raise typer.BadParameter(f"unknown labeller(s) {sorted(unknown)}; known: {sorted(LABELLERS)}")
-    out_dir = analyse(results_root, model, press, mode, [LABELLERS[name]() for name in labeller], top_n, min_pattern_count)
+        raise typer.BadParameter(f"unknown labeller(s) {sorted(unknown)}; known: {list(LABELLER_NAMES)}")
+    labellers = [build_labeller(name, results_root) for name in labeller]
+    out_dir = analyse(results_root, model, press, mode, labellers, top_n, min_pattern_count)
     print(f"-> {out_dir}")
 
 

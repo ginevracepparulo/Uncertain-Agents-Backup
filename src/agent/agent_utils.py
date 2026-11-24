@@ -3,18 +3,15 @@
 
 """
 Agent-trajectory specifics: over-long agent prompts, action/reasoning span masks over sampled
-draws, action categories per draw, and the categorical classifier's setup.
+draws, and action categories per draw.
 """
 
-from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable
 
 import pandas as pd
 import torch
 from transformers import PreTrainedTokenizer
 
-from agent.action_classifier import load_cache, make_classifier, save_cache
-from agent.action_taxonomy import Taxonomy
 from dataset.create_agentic_tasks import SPANS, executed_action, token_span_labels
 
 
@@ -67,9 +64,9 @@ def sampled_categories(
        - exactly one fence: the fence's stripped content, i.e. the command mini would run;
        - zero or several fences: "", since mini would reject the reply with a 
        FormatError and run nothing.
-    3. Classify the whole batch with one `classify_fn(commands)` call (the classifier
-    from `action_classifier.make_classifier`). An empty command is labelled 
-    `no_action` straight away, with no LLM call.
+    3. Label the whole batch with one `classify_fn(commands)` call (a labeller's `labels`,
+    from `agent.labelling.build_labeller`). An empty command is labelled `no_action`
+    straight away, with no rule or LLM applied.
     """
     commands = [
         executed_action(tokenizer.decode(sequences[i, : int(lengths[i])].tolist(), skip_special_tokens=True))
@@ -95,30 +92,3 @@ def category_samples_frame(category_samples: dict[str, list[str]], task_id: str)
         for config_label, categories in category_samples.items()
         for i, category in enumerate(categories)
     ])
-
-
-def make_category_classifier(
-    category_model: str, taxonomy_path: Optional[str] = None, cache_path: Optional[str] = None
-) -> tuple[Callable[[list[str]], list[str]], Callable[[], None]]:
-    """
-    The `classify_fn` that `process_task_sampled` takes, plus a `persist` hook that writes the
-    taxonomy and the command -> category cache back to disk (`main` calls it after every task).
-
-    Built once per run and shared by every task: the cache and any taxonomy growth (new
-    LLM-proposed categories) both need to accumulate across the whole run, not reset per task.
-    `taxonomy_path`/`cache_path` are loaded when given and only then written by `persist`;
-    without `taxonomy_path` the taxonomy starts fresh in memory and is discarded.
-    """
-    taxonomy_file = Path(taxonomy_path) if taxonomy_path else None
-    cache_file = Path(cache_path) if cache_path else None
-    taxonomy = Taxonomy.load(taxonomy_file) if taxonomy_file is not None else Taxonomy()
-    category_cache = load_cache(cache_file)
-    classify_fn = make_classifier(taxonomy, category_model, category_cache)
-
-    def persist() -> None:
-        if taxonomy_path:
-            taxonomy.save(taxonomy_file)
-        if cache_path:
-            save_cache(category_cache, cache_file)
-
-    return classify_fn, persist

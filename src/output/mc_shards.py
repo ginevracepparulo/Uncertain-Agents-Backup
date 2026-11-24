@@ -62,7 +62,7 @@ def combine_mc_shards(
     Agent turns have one row per span (`all`/`reasoning`/`action`) and their draws a matching
     `span` column, so each span is pooled on its own from its own per-draw terms. Only the
     sequence metrics are pooled: `H_cat`/`KL_cat` stay sub-batch 0's, which is why
-    `run_experiment` refuses `--category_model` with `--n_mc_shards`.
+    `run_experiment` refuses `--category_labeller` with `--n_mc_shards`.
 
     With repeated trials (`n_trials` > 1, disjoint traces only) every (trial, sub-batch) is a row
     of its own; trial t's draws are numbered from t * sum(grid). The headline estimates pool every

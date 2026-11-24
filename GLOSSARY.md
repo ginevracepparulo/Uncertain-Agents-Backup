@@ -83,9 +83,24 @@ turn to its exit. A *recorded trajectory* is the original full-attention episode
 has a trajectory (the replayed prefix, then its own turns from the branch point on). Trajectory
 analyses of rollouts count only the turns from the branch point on, indexed from 0 at k.
 
-**Action label**: the name a labeller gives a turn's command, used as the unit of every
-per-action statistic. Different labellers (rule-based, LLM taxonomy) give different labels for the
-same command, so trajectory statistics are always reported per labeller.
+**Action vocabulary**: the fixed list of action labels for a bash agent, shared by every labeller
+and by the sampled regime's categorical entropy: `list_dir`, `find_file`, `search_dir`,
+`search_file`, `view_file`, `edit_file`, `write_file`, `run_tests`, `run_python`, `run_script`,
+`install`, `git`, `file_ops`, `inspect_env`, `submit`, `other`. Ordered by priority: when one
+turn does several things, the highest-priority action names it (changing outranks running,
+running outranks looking). `edit_file` changes part of a file in place; `write_file` writes a
+whole file's content, new or not.
+_Avoid_: SWE-agent tool names (`open`, `goto`, `scroll_down`, `create`) for bash agents.
+
+**Added category**: an action label the LLM-based labeller proposed because no label in the
+action vocabulary fits an important, recurring kind of action. Minor or finer-grained actions go
+to `other` instead. Added categories rank just above `other`, are kept for review, and can be
+merged into a vocabulary label by an alias. Counted as `other` when labellers are compared.
+
+**Action label**: the label from the action vocabulary (or an added category) that a labeller
+gives a turn, used as the unit of every per-action statistic. The *rule-based* labeller decides
+it from the command's syntax; the *LLM-based* labeller asks an LLM what the turn was for.
+Trajectory statistics are always reported per labeller.
 
 **Exit action**: a synthetic final action appended to a trajectory that ended without the agent
 submitting, taken from its exit status: `exit_limit` (step limit), `exit_format` (repeated format

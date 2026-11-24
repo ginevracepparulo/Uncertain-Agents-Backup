@@ -215,9 +215,7 @@ class RunSpec:
     budget: TokenBudget
     sampling: Optional[SamplingSpec]
     summary: SummarySpec
-    category_model: Optional[str]
-    category_taxonomy_path: Optional[str]
-    category_cache_path: Optional[str]
+    category_labeller: Optional[str]
     args: dict  # the flags as given, for config.json
 
     @property
@@ -270,14 +268,14 @@ class RunSpec:
             assert regime == "sampled", "--n_mc_shards is for the sampled regime"
             # combine_mc_shards pools the sequence metrics only: H_cat/KL_cat would stay sub-batch 0's,
             # under the pooled n_mc_samples, and categories.csv numbers every sub-batch's draws from 0.
-            assert f["category_model"] is None, "--category_model can't be split: H_cat/KL_cat aren't pooled across --n_mc_shards"
+            assert f["category_labeller"] is None, "--category_labeller can't be split: H_cat/KL_cat aren't pooled across --n_mc_shards"
         n_trials = f["n_mc_trials"]
         assert 0 <= f["mc_trial"] < n_trials, f"--mc_trial must be in [0, --n_mc_trials={n_trials})"
         if n_trials > 1:
             assert regime == "sampled" and not f["is_mc_nested"], (
                 "--n_mc_trials is for disjoint convergence traces (--teacher_forcing False --is_mc_nested False)"
             )
-            assert f["category_model"] is None, "--category_model can't be split: H_cat/KL_cat aren't pooled across trials"
+            assert f["category_labeller"] is None, "--category_labeller can't be split: H_cat/KL_cat aren't pooled across trials"
         if regime == "sampled":
             grid = f["convergence_grid"]
             if grid is not None:
@@ -316,6 +314,5 @@ class RunSpec:
                 f["ece_metric"], f["compute_bertscore"], f["n_ece_bins"], f["ece_bin_strategy"],
                 FigureStyle.create(f["fig_format"]),
             ),
-            category_model=f["category_model"], category_taxonomy_path=f["category_taxonomy_path"],
-            category_cache_path=f["category_cache_path"], args=dict(flags),
+            category_labeller=f["category_labeller"], args=dict(flags),
         )
