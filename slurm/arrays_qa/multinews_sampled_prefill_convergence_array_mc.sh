@@ -47,9 +47,14 @@ RUN=convergence_mc_shared$([[ $SAVE_STEP_TERMS == True ]] && echo _per_step)
 #   done
 IDX=$(( SLURM_ARRAY_TASK_ID + ${ARRAY_OFFSET:-0} ))
 (( IDX >= 0 && IDX < N_SAMPLES * N_MC_SHARDS * N_NEW_TRIALS )) || { echo "bad index $IDX"; exit 1; }
+# Example-major order: an example's 4 sub-batches of trial 0, then of trial 1, ... up to its last
+# trial, then the next example (indices 0-39 = example 0, 40-79 = example 1, ...). Each task's
+# seed depends only on (sub-batch, trial), so the order changes when results arrive, not what
+# they are. Dirs already finished under the earlier trial-major order are skipped when their
+# index comes up (the run resumes from records.csv and exits without loading the model).
 MC_SHARD=$(( IDX % N_MC_SHARDS ))
-TASK=$(( (IDX / N_MC_SHARDS) % N_SAMPLES ))
-TRIAL=$(( FIRST_TRIAL + IDX / (N_MC_SHARDS * N_SAMPLES) ))
+TRIAL=$(( FIRST_TRIAL + (IDX / N_MC_SHARDS) % N_NEW_TRIALS ))
+TASK=$(( IDX / (N_MC_SHARDS * N_NEW_TRIALS) ))
 echo "task $IDX (array index $SLURM_ARRAY_TASK_ID): model=$MODEL press=$PRESS dataset=$DATASET example=$TASK ratios=$RATIOS mc_shard=$MC_SHARD/$N_MC_SHARDS trial=$TRIAL/$N_MC_TRIALS"
 
 set -o pipefail

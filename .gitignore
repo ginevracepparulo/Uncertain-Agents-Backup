@@ -1,6 +1,8 @@
 .DS_Store
 results/
+logs/
 __pycache__/
 third_party/SWE-agent
 third_party/SWE-bench
-logs/
+.venv
+*.py[cod]

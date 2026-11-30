@@ -33,6 +33,14 @@
 # leaves room for what grows with the example count (sampled_answers.csv: ~160 MB per example).
 # /usr/bin/time -v reports the real elapsed time and peak memory at the end of the log.
 #
+# EXAMPLES limits the merge to some examples, e.g. the ones whose every trial has finished:
+#   sbatch --export=ALL,EXAMPLES=0-24 multinews_sampled_prefill_convergence_merge.sh convergence_mc_shared_per_step
+# a comma-separated list of examples and ranges ("0-24", "0-9,30,40-44"). Only those examples'
+# task_<ex>_* dirs are merged (through links in $CONV/merge_inputs_<EXAMPLES>/) and only those
+# tasks are loaded, into $CONV/merged_<EXAMPLES>/ instead of merged/, so a partial merge never
+# overwrites the full one. Unset (the default): every task_* dir, into merged/. Scale -t with the
+# count, ~10 min per example (e.g. --time=05:00:00 for 25 examples).
+#
 # The Monte Carlo settings are read from the shards' own config.json (the exact args each array
 # task ran with), so the merge re-traces the pool with the grid the shards used:
 #   N_MC              --n_mc_samples as passed to the array (before any is_mc_nested=False pooling)
@@ -65,11 +73,36 @@ cd "$PROJ/Caching"
 set -o pipefail
 
 CONV=./results/entropy_analysis/$MODELTAG/longbench/$DATASET/$PRESS/sampled_prefill/${1:-convergence}
-OUT=$CONV/merged
+
+# The shard dirs to merge (INPUTS, a dir holding them) and the task list (TASK_ARGS): all of CONV,
+# or with EXAMPLES only those examples' dirs, linked into their own dir.
+TASK_ARGS=()
+if [[ -z "${EXAMPLES:-}" ]]; then
+    INPUTS=$CONV
+    OUT=$CONV/merged
+else
+    [[ $EXAMPLES =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]] || { echo "EXAMPLES must look like 0-24 or 0-9,30,40-44, not '$EXAMPLES'"; exit 1; }
+    IDS=()
+    for part in ${EXAMPLES//,/ }; do
+        first=${part%-*} last=${part#*-}
+        (( first <= last && last < N_SAMPLES )) || { echo "bad EXAMPLES range '$part' (examples are 0..$((N_SAMPLES - 1)))"; exit 1; }
+        for (( ex = first; ex <= last; ex++ )); do IDS+=("$ex"); done
+    done
+    INPUTS=$CONV/merge_inputs_$EXAMPLES
+    OUT=$CONV/merged_$EXAMPLES
+    rm -rf "$INPUTS" && mkdir -p "$INPUTS"   # links only; the shard dirs themselves are untouched
+    for ex in "${IDS[@]}"; do
+        for dir in "$CONV"/task_"$ex"_*/; do
+            [[ -d $dir ]] && ln -s "$(realpath "$dir")" "$INPUTS/$(basename "$dir")"
+        done
+    done
+    TASK_ARGS=(--task_ids "[$(IFS=,; echo "${IDS[*]}")]")
+    echo "merging examples $EXAMPLES: ${#IDS[@]} example(s), $(ls "$INPUTS" | wc -l) shard dir(s)"
+fi
 mkdir -p "$OUT"
 
 # Shard settings from their config.json files, printed as shell assignments.
-SHARD_SETTINGS=$(python - "$CONV" <<'EOF'
+SHARD_SETTINGS=$(python - "$INPUTS" <<'EOF'
 import ast, glob, json, shlex, sys
 
 def as_list(value):
@@ -113,11 +146,11 @@ GRID_ARGS=()
 # args fix the task list (the scores come from the scorer inputs each shard stored), and the MC
 # settings rebuild the shards' grid
 /usr/bin/time -v python src/run_experiment.py \
-    --merge_from "$CONV/task_*" \
+    --merge_from "$INPUTS/task_*" \
     --model "$MODEL" \
     --press_name "$PRESS" \
     --teacher_forcing False \
-    --dataset longbench --data_dir "$DATASET" --n_samples $N_SAMPLES \
+    --dataset longbench --data_dir "$DATASET" --n_samples $N_SAMPLES "${TASK_ARGS[@]}" \
     --compression_ratios "$RATIOS" \
     --n_mc_samples "$N_MC" \
     "${GRID_ARGS[@]}" \
